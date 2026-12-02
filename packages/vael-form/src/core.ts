@@ -1,6 +1,7 @@
 import type { StandardSchemaV1 } from '@standard-schema/spec'
 import {
   computed,
+  effectScope,
   getCurrentScope,
   isRef,
   nextTick,
@@ -30,7 +31,7 @@ import {
   toSegments,
 } from './path'
 import type { Segments } from './path'
-import { isObjectShape, shapeAt, shapeOf, withGroups } from './shape'
+import { branchOf, child, isObjectShape, shapeAt, shapeOf, withGroups } from './shape'
 import type { Shape } from './shape'
 import type { limitsAt } from './limits'
 import type {
@@ -92,6 +93,12 @@ function remapKey(key: string, prefix: string, remap: (index: number) => number 
   if (!isIndex(head)) return key
   const to = remap(Number(head))
   return to === null ? null : prefix + to + (dot === -1 ? '' : rest.slice(dot))
+}
+
+/** The keys of `set` that pass, or `set` itself when all do. */
+function keep(set: ReadonlySet<string>, ok: (key: string) => boolean): ReadonlySet<string> {
+  const next = new Set([...set].filter(ok))
+  return next.size === set.size ? set : next
 }
 
 function remapSet(
@@ -224,6 +231,18 @@ export class FormCore {
     return root ? shapeAt(root, segments) : undefined
   }
 
+  /** Whether `segments` leads into a union branch other than the one `values` are in. */
+  offBranch(segments: Segments, values: unknown): boolean {
+    let shape = this.shapeAt([])
+    for (const key of segments) {
+      const active = branchOf(shape, values)
+      if (active !== shape && !child(active, key) && child(shape, key)) return true
+      if (!(shape = child(active, key))) return false
+      values = getIn(values, [key])
+    }
+    return false
+  }
+
   /** A group: an object now, or one the schema says belongs here before the data has it. */
   groupAt(segments: Segments, value: unknown): boolean {
     return isPlainObject(value) || (value === undefined && isObjectShape(this.shapeAt(segments)))
@@ -266,7 +285,9 @@ export class FormCore {
   private label(path: string): string {
     const label = (this.options.labels as Record<string, string | undefined> | undefined)?.[path]
     if (label) return translate(this.i18n(), [label], {}) ?? label
-    return humanize(path.slice(path.lastIndexOf('.') + 1))
+    // A list's row (`tags.0`) is named after its list, not its index.
+    const named = path.replace(/(\.\d+)+$/, '')
+    return humanize(named.slice(named.lastIndexOf('.') + 1))
   }
 
   private loadReaders(): void {
@@ -367,6 +388,7 @@ export class FormCore {
     }
     this.commit(next)
     this.dropServer(path)
+    if (segments.at(-1) === 'length' || (value !== null && typeof value === 'object')) this.prune()
   }
 
   setValues = (values: unknown): void => {
@@ -376,6 +398,21 @@ export class FormCore {
     this.align(next, this.initial.value)
     this.commit(next)
     this.clearErrors()
+    this.prune()
+  }
+
+  /** Forgets the touched, shown and server state of rows a shorter list no longer has. */
+  private prune(): void {
+    const there = (key: string) =>
+      !toSegments(key).some((at, i, all) => {
+        const list = getIn(this.latest, all.slice(0, i))
+        return Array.isArray(list) && +at >= list.length
+      })
+    for (const set of [this.touchedSet, this.revealedSet, this.editedSet, this.freshSet])
+      set.value = keep(set.value, there)
+    const map = this.serverMap.value
+    const next = new Map([...map].filter(([key]) => there(key)))
+    if (next.size < map.size) this.serverMap.value = next
   }
 
   read(segments: Segments): unknown {
@@ -407,7 +444,10 @@ export class FormCore {
     }
     this.watchers.add(watcher)
     // One watcher for all of them, made with the first: a form that never watches pays nothing.
-    this.stopWatching ??= watch(this.values, () => this.notify(), { flush: 'pre' })
+    // Detached: the scope of the first `watch` call stopping must not stop the others.
+    this.stopWatching ??= effectScope(true).run(() =>
+      watch(this.values, () => this.notify(), { flush: 'pre' }),
+    )!
     if (options.immediate) handler({ value: watcher.last, oldValue: undefined })
     const stop = () => {
       clearTimeout(watcher.timer)
@@ -447,6 +487,8 @@ export class FormCore {
         const old = watcher.before
         watcher.before = undefined
         const now = getIn(this.latest, watcher.segments)
+        // A burst that ended where it began changed nothing.
+        if (isEqual(now, old)) return
         watcher.handler({ value: now, oldValue: old })
         watcher.last = getIn(this.latest, watcher.segments)
       }, watcher.debounce)
@@ -539,10 +581,8 @@ export class FormCore {
   untouch(path: string, edits = false): void {
     this.resets++
     const prefix = `${path}.`
-    const drop = (set: ReadonlySet<string>) => {
-      const next = new Set([...set].filter((key) => key !== path && !key.startsWith(prefix)))
-      return next.size === set.size ? set : next
-    }
+    const drop = (set: ReadonlySet<string>) =>
+      keep(set, (key) => key !== path && !key.startsWith(prefix))
     this.touchedSet.value = drop(this.touchedSet.value)
     this.revealedSet.value = drop(this.revealedSet.value)
     // Held back from a submit or step check already made, so its errors wait until it is left again.
@@ -555,10 +595,7 @@ export class FormCore {
     const fresh = this.freshSet.value
     if (!fresh.size) return
     const prefix = `${path}.`
-    const next = new Set(
-      [...fresh].filter((key) => path && key !== path && !key.startsWith(prefix)),
-    )
-    this.freshSet.value = next.size === fresh.size ? fresh : next
+    this.freshSet.value = keep(fresh, (key) => !!path && key !== path && !key.startsWith(prefix))
   }
 
   private markEdited(path: string): void {

@@ -80,9 +80,11 @@ export function isEqual(a: unknown, b: unknown): boolean {
     return a.every((item, i) => isEqual(item, b[i]))
   }
   if (isPlainObject(a) && isPlainObject(b)) {
-    const keys = Object.keys(a)
-    if (keys.length !== Object.keys(b).length) return false
-    return keys.every((key) => key in b && isEqual(a[key], b[key]))
+    // A key set to `undefined` is the same as no key: a field reset to no default is not a change.
+    for (const key of Object.keys(a)) if (!isEqual(a[key], b[key])) return false
+    for (const key of Object.keys(b))
+      if (!Object.hasOwn(a, key) && b[key] !== undefined) return false
+    return true
   }
   return false
 }

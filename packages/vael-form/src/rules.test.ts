@@ -1,5 +1,6 @@
 import { effectScope, nextTick, shallowRef } from 'vue'
 import { beforeAll, describe, expect, it } from 'vitest'
+import * as v from 'valibot'
 import { z } from 'zod'
 import type { StandardSchemaV1 } from '@standard-schema/spec'
 import { msg } from './i18n'
@@ -559,6 +560,43 @@ describe('groups and the form itself', () => {
     expect(form.field('').error).toBe('Form-wide problem')
     expect(form.field('').valid).toBe(false)
   })
+})
+
+describe('a union', () => {
+  const unions = {
+    zod: z.discriminatedUnion('type', [
+      z.object({ type: z.literal('bank'), iban: z.string().min(1) }),
+      z.object({ type: z.literal('card'), number: z.string().min(1) }),
+    ]),
+    valibot: v.variant('type', [
+      v.object({ type: v.literal('bank'), iban: v.pipe(v.string(), v.minLength(1)) }),
+      v.object({ type: v.literal('card'), number: v.pipe(v.string(), v.minLength(1)) }),
+    ]),
+  }
+
+  it.each(Object.entries(unions))(
+    '%s: drops the rule errors of the branch not picked, and submits',
+    async (_, union) => {
+      const form = make({
+        schema: union as StandardSchemaV1<{ type: string; iban?: string; number?: string }>,
+        defaultValues: { type: 'bank', iban: '' },
+        rules: { iban: async () => 'Unknown IBAN' },
+      })
+      await warm(form)
+      form.setValue('iban', 'GB00')
+      await flush()
+      expect(form.field('iban').allErrors.map((e) => e.message)).toEqual(['Unknown IBAN'])
+      form.setValue('type', 'card')
+      form.setValue('number', '4242')
+      await flush()
+      expect(form.allErrors.value).toEqual([])
+      expect(await form.handleSubmit()).toBe(true)
+      // Back on its branch, the kept value is checked again.
+      form.setValue('type', 'bank')
+      await flush()
+      expect(form.field('iban').allErrors.map((e) => e.message)).toEqual(['Unknown IBAN'])
+    },
+  )
 })
 
 describe('default values that arrive later', () => {

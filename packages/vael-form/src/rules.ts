@@ -40,6 +40,7 @@ interface State {
 export interface RuleHost {
   readonly latest: unknown
   defaultAt(segments: readonly string[], values: unknown): [unknown] | undefined
+  offBranch(segments: readonly string[], values: unknown): boolean
 }
 
 const NONE = Symbol('none')
@@ -114,7 +115,9 @@ export class RuleEngine {
         const base = this.host.defaultAt(segments, values)
         const blocked =
           schemaIssues.some((issue) => issue.path === path || issue.path.startsWith(`${path}.`)) ||
-          (!!base && isEqual(value, base[0]))
+          (!!base && isEqual(value, base[0])) ||
+          // A field of the union branch not picked: its value isn't submitted.
+          this.host.offBranch(segments, values)
         const recheck = state.recheck
         state.recheck = false
         if (blocked) {

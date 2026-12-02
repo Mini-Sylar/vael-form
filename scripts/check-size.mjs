@@ -8,7 +8,7 @@ import { gzipSync } from 'node:zlib'
 
 const dir = '.size'
 const budgets = {
-  core: 9728,
+  core: 9984,
   rules: 1536,
   catalog: 1920,
   validator: 1280,
