@@ -232,15 +232,19 @@ function arkFormat(expected: string): string {
 function arktype(issue: Loose, prefix: string): Described | undefined {
   const { propString, problem, message, code, rule, data } = issue as {
     propString: string
-    problem: string
+    problem?: string
     message: string
     code: string
     rule: unknown
     data: unknown
   }
   const expected = String(issue.expected)
-  // ArkType says `<property> <problem>` (a union's problem has the property in it); anything else was written by the schema's author.
-  if (message !== problem && message !== `${propString} ${problem}`) return undefined
+  // ArkType's own text: 2 says `<property> <problem>`, 3 says `must be <expected>`, maybe `(was …)`; anything else is the author's.
+  const own =
+    problem === undefined
+      ? message === `must be ${expected}` || message.startsWith(`must be ${expected} (was `)
+      : message === problem || message === `${propString} ${problem}`
+  if (!own) return undefined
   switch (code) {
     case 'required':
       return { keys: keysFor(prefix, 'invalid_type', undefined, true), params: {} }
@@ -273,6 +277,11 @@ function arktype(issue: Loose, prefix: string): Described | undefined {
     }
     case 'unit':
       return { keys: keysFor(prefix, 'invalid_value', undefined, unchosen(data)), params: {} }
+    case 'discriminant':
+      // ArkType 3: a union told apart by one key; a fixed value there is an enum.
+      return (issue as { discriminantKind?: string }).discriminantKind === 'unit'
+        ? { keys: keysFor(prefix, 'invalid_value', undefined, unchosen(data)), params: {} }
+        : { keys: keysFor(prefix, 'invalid_union'), params: {} }
     case 'union': {
       // A choice between fixed values is an enum, as it is in the other libraries.
       const branches = ((issue as { errors?: unknown }).errors ?? []) as { code?: string }[]
