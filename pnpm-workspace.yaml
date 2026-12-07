@@ -20,7 +20,7 @@ catalogs:
     vue-tsc: 3.4.0
   frontend:
     pinia: ^4.1.0
-    vue: 3.6.0-rc.16
+    vue: 3.6.0-rc.18
     vue-i18n: ^11.4.25
   schemas:
     '@standard-schema/spec': ^1.1.0
@@ -38,30 +38,30 @@ overrides:
   # Security: lift only the vulnerable ranges of transitive dev deps (pnpm audit).
   'glob@>=9.0.0 <14.0.2': ^14.0.2
   'minimatch@>=7.0.0 <11.0.1': ^11.0.1
-  vue: 3.6.0-rc.16
-  '@vue/compiler-core': 3.6.0-rc.16
-  '@vue/compiler-dom': 3.6.0-rc.16
-  '@vue/compiler-sfc': 3.6.0-rc.16
-  '@vue/compiler-ssr': 3.6.0-rc.16
-  '@vue/compiler-vapor': 3.6.0-rc.16
-  '@vue/reactivity': 3.6.0-rc.16
-  '@vue/runtime-core': 3.6.0-rc.16
-  '@vue/runtime-dom': 3.6.0-rc.16
-  '@vue/runtime-vapor': 3.6.0-rc.16
-  '@vue/server-renderer': 3.6.0-rc.16
-  '@vue/shared': 3.6.0-rc.16
+  vue: 3.6.0-rc.18
+  '@vue/compiler-core': 3.6.0-rc.18
+  '@vue/compiler-dom': 3.6.0-rc.18
+  '@vue/compiler-sfc': 3.6.0-rc.18
+  '@vue/compiler-ssr': 3.6.0-rc.18
+  '@vue/compiler-vapor': 3.6.0-rc.18
+  '@vue/reactivity': 3.6.0-rc.18
+  '@vue/runtime-core': 3.6.0-rc.18
+  '@vue/runtime-dom': 3.6.0-rc.18
+  '@vue/runtime-vapor': 3.6.0-rc.18
+  '@vue/server-renderer': 3.6.0-rc.18
+  '@vue/shared': 3.6.0-rc.18
 
 minimumReleaseAgeExclude:
-  - vue@3.6.0-rc.16
-  - '@vue/compiler-core@3.6.0-rc.16'
-  - '@vue/compiler-dom@3.6.0-rc.16'
-  - '@vue/compiler-sfc@3.6.0-rc.16'
-  - '@vue/compiler-ssr@3.6.0-rc.16'
-  - '@vue/compiler-vapor@3.6.0-rc.16'
-  - '@vue/reactivity@3.6.0-rc.16'
-  - '@vue/runtime-core@3.6.0-rc.16'
-  - '@vue/runtime-dom@3.6.0-rc.16'
-  - '@vue/runtime-vapor@3.6.0-rc.16'
-  - '@vue/server-renderer@3.6.0-rc.16'
-  - '@vue/shared@3.6.0-rc.16'
+  - vue@3.6.0-rc.18
+  - '@vue/compiler-core@3.6.0-rc.18'
+  - '@vue/compiler-dom@3.6.0-rc.18'
+  - '@vue/compiler-sfc@3.6.0-rc.18'
+  - '@vue/compiler-ssr@3.6.0-rc.18'
+  - '@vue/compiler-vapor@3.6.0-rc.18'
+  - '@vue/reactivity@3.6.0-rc.18'
+  - '@vue/runtime-core@3.6.0-rc.18'
+  - '@vue/runtime-dom@3.6.0-rc.18'
+  - '@vue/runtime-vapor@3.6.0-rc.18'
+  - '@vue/server-renderer@3.6.0-rc.18'
+  - '@vue/shared@3.6.0-rc.18'
   - vael-ui@0.5.8

@@ -34,6 +34,12 @@ describe.each(Object.entries(signupSchemas))('%s schema', (_name, schema) => {
     expect(input('email').id).toBe('library-email')
   })
 
+  it("takes its ids from Vue's useId in a component, Vapor included", async () => {
+    mounted = mount(Signup, { schema })
+    await flush()
+    expect(input('email').id).toMatch(/^v-.+-email$/)
+  })
+
   it('shows nothing until the field is left, then keeps up as you type', async () => {
     mounted = mount(Signup, { schema })
     await flush()

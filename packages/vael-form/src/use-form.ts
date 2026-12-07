@@ -18,14 +18,12 @@ import type { PlainFormOptions, Form, UseFormOptions } from './types'
 
 /**
  * Whether a component is being set up. `getCurrentInstance()` is null in a Vapor component, and
- * `hasInjectionContext()` is also true under `app.runWithContext` (a Pinia store): Vue 3.6 has a
- * quiet probe for exactly this, and `getCurrentInstance()` is exact before it.
+ * `hasInjectionContext()` is also true under `app.runWithContext` (a Pinia store): Vue 3.6's
+ * `useInstanceInfo()` sees vdom and Vapor components alike; on 3.5, `getCurrentInstance()` is exact.
  */
 function inComponent(): boolean {
-  const probe = (
-    vue as { useInstanceOption?: (key: string, silent: boolean) => { hasInstance: boolean } }
-  ).useInstanceOption
-  return probe ? probe('uid', true).hasInstance : getCurrentInstance() !== null
+  const info = (vue as { useInstanceInfo?: () => unknown }).useInstanceInfo
+  return info ? info() !== null : getCurrentInstance() !== null
 }
 
 /**
