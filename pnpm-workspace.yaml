@@ -9,23 +9,23 @@ catalogs:
     '@arethetypeswrong/core': ^0.18.5
     '@vitejs/plugin-vue': ^6.1.1
     '@vitest/browser-playwright': ^5.1.2
-    playwright: ^1.65.2
+    playwright: ^1.66.0
     publint: ^0.3.25
-    tsdown: ^0.23.8
+    tsdown: ^0.23.10
     typescript: ^6.0.3
-    vite: ^8.4.1
+    vite: ^8.4.2
     vitest: ^5.1.2
     vitest-browser-vue: ^3.1.0
     # 3.3.13 breaks template type-checks.
-    vue-tsc: 3.4.0
+    vue-tsc: 3.4.1
   frontend:
     pinia: ^4.1.0
-    vue: 3.6.0-rc.18
-    vue-i18n: ^11.4.25
+    vue: 3.6.0-rc.19
+    vue-i18n: ^11.4.29
   schemas:
     '@standard-schema/spec': ^1.1.0
-    arktype: ^3.0.4
-    effect: ^4.2.0
+    arktype: ^3.0.6
+    effect: ^4.2.1
     joi: ^18.3.2
     valibot: ^1.6.0
     yup: ^1.7.1
@@ -36,32 +36,33 @@ allowBuilds:
 
 overrides:
   # Security: lift only the vulnerable ranges of transitive dev deps (pnpm audit).
-  'glob@>=9.0.0 <14.0.2': ^14.0.2
-  'minimatch@>=7.0.0 <11.0.1': ^11.0.1
-  vue: 3.6.0-rc.18
-  '@vue/compiler-core': 3.6.0-rc.18
-  '@vue/compiler-dom': 3.6.0-rc.18
-  '@vue/compiler-sfc': 3.6.0-rc.18
-  '@vue/compiler-ssr': 3.6.0-rc.18
-  '@vue/compiler-vapor': 3.6.0-rc.18
-  '@vue/reactivity': 3.6.0-rc.18
-  '@vue/runtime-core': 3.6.0-rc.18
-  '@vue/runtime-dom': 3.6.0-rc.18
-  '@vue/runtime-vapor': 3.6.0-rc.18
-  '@vue/server-renderer': 3.6.0-rc.18
-  '@vue/shared': 3.6.0-rc.18
+  'glob@>=9.0.0 <14.0.7': ^14.0.7
+  'minimatch@>=7.0.0 <11.0.10': ^11.0.10
+  'cross-spawn@>=7.0.0 <7.1.2': ^7.1.2
+  vue: 3.6.0-rc.19
+  '@vue/compiler-core': 3.6.0-rc.19
+  '@vue/compiler-dom': 3.6.0-rc.19
+  '@vue/compiler-sfc': 3.6.0-rc.19
+  '@vue/compiler-ssr': 3.6.0-rc.19
+  '@vue/compiler-vapor': 3.6.0-rc.19
+  '@vue/reactivity': 3.6.0-rc.19
+  '@vue/runtime-core': 3.6.0-rc.19
+  '@vue/runtime-dom': 3.6.0-rc.19
+  '@vue/runtime-vapor': 3.6.0-rc.19
+  '@vue/server-renderer': 3.6.0-rc.19
+  '@vue/shared': 3.6.0-rc.19
 
 minimumReleaseAgeExclude:
-  - vue@3.6.0-rc.18
-  - '@vue/compiler-core@3.6.0-rc.18'
-  - '@vue/compiler-dom@3.6.0-rc.18'
-  - '@vue/compiler-sfc@3.6.0-rc.18'
-  - '@vue/compiler-ssr@3.6.0-rc.18'
-  - '@vue/compiler-vapor@3.6.0-rc.18'
-  - '@vue/reactivity@3.6.0-rc.18'
-  - '@vue/runtime-core@3.6.0-rc.18'
-  - '@vue/runtime-dom@3.6.0-rc.18'
-  - '@vue/runtime-vapor@3.6.0-rc.18'
-  - '@vue/server-renderer@3.6.0-rc.18'
-  - '@vue/shared@3.6.0-rc.18'
+  - vue@3.6.0-rc.19
+  - '@vue/compiler-core@3.6.0-rc.19'
+  - '@vue/compiler-dom@3.6.0-rc.19'
+  - '@vue/compiler-sfc@3.6.0-rc.19'
+  - '@vue/compiler-ssr@3.6.0-rc.19'
+  - '@vue/compiler-vapor@3.6.0-rc.19'
+  - '@vue/reactivity@3.6.0-rc.19'
+  - '@vue/runtime-core@3.6.0-rc.19'
+  - '@vue/runtime-dom@3.6.0-rc.19'
+  - '@vue/runtime-vapor@3.6.0-rc.19'
+  - '@vue/server-renderer@3.6.0-rc.19'
+  - '@vue/shared@3.6.0-rc.19'
   - vael-ui@0.5.8
