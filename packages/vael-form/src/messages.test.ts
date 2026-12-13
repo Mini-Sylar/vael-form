@@ -195,6 +195,14 @@ it('counts a cleared control as not given when null goes in but a value must com
   }
 })
 
+it('names a list’s row after its list', async () => {
+  const { form } = await errorsFor(z.object({ tags: z.array(z.string().min(1)) }), {
+    tags: [''],
+  })
+  form.field('tags.0').touch()
+  expect(form.field('tags.0').error).toBe('Tags is required')
+})
+
 it('does not call words or bytes characters', async () => {
   const schema = v.object({
     bio: v.pipe(v.string(), v.minWords('en', 3)),

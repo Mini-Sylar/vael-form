@@ -8,9 +8,9 @@ import { gzipSync } from 'node:zlib'
 
 const dir = '.size'
 const budgets = {
-  core: 9728,
+  core: 9984,
   rules: 1536,
-  catalog: 1920,
+  catalog: 1984, // ArkType 3 messages
   validator: 1280,
   limits: 1440,
   schemaRule: 512,

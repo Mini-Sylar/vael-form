@@ -40,7 +40,10 @@ describe('path', () => {
 
   it('compares deeply, and copies plain data only', () => {
     expect(isEqual({ a: [1, { b: 2 }] }, { a: [1, { b: 2 }] })).toBe(true)
-    expect(isEqual({ a: 1 }, { a: 1, b: undefined })).toBe(false)
+    expect(isEqual({ a: 1 }, { a: 1, b: 2 })).toBe(false)
+    // A key set to undefined reads the same as no key.
+    expect(isEqual({ a: 1 }, { a: 1, b: undefined })).toBe(true)
+    expect(isEqual({ a: 1, b: undefined }, { a: 1 })).toBe(true)
     expect(isEqual(new Date(5), new Date(5))).toBe(true)
     const date = new Date()
     const copy = snapshot({ date, list: [1] })

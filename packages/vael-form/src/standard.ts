@@ -232,15 +232,19 @@ function arkFormat(expected: string): string {
 function arktype(issue: Loose, prefix: string): Described | undefined {
   const { propString, problem, message, code, rule, data } = issue as {
     propString: string
-    problem: string
+    problem?: string
     message: string
     code: string
     rule: unknown
     data: unknown
   }
   const expected = String(issue.expected)
-  // ArkType says `<property> <problem>` (a union's problem has the property in it); anything else was written by the schema's author.
-  if (message !== problem && message !== `${propString} ${problem}`) return undefined
+  // ArkType's own text: 2 says `<property> <problem>`, 3 says `must be <expected>`, maybe `(was …)`; anything else is the author's.
+  const own =
+    problem === undefined
+      ? `${message} (was `.startsWith(`must be ${expected} (was `)
+      : message === problem || message === `${propString} ${problem}`
+  if (!own) return undefined
   switch (code) {
     case 'required':
       return { keys: keysFor(prefix, 'invalid_type', undefined, true), params: {} }
@@ -272,11 +276,18 @@ function arktype(issue: Loose, prefix: string): Described | undefined {
       return { keys: keysFor(prefix, 'invalid_format', format), params: { format } }
     }
     case 'unit':
-      return { keys: keysFor(prefix, 'invalid_value', undefined, unchosen(data)), params: {} }
+    case 'discriminant':
     case 'union': {
-      // A choice between fixed values is an enum, as it is in the other libraries.
-      const branches = ((issue as { errors?: unknown }).errors ?? []) as { code?: string }[]
-      const fixed = branches.length > 0 && branches.every((branch) => branch.code === 'unit')
+      // A choice between fixed values is an enum, as it is in the other libraries. ArkType 3 tells
+      // a union apart by one key: a `discriminant`, of fixed values when its kind is `unit`.
+      const { errors = [], discriminantKind } = issue as {
+        errors?: { code?: string }[]
+        discriminantKind?: string
+      }
+      const fixed =
+        code === 'unit' ||
+        discriminantKind === 'unit' ||
+        (code === 'union' && errors.length > 0 && errors.every((branch) => branch.code === 'unit'))
       return {
         keys: keysFor(
           prefix,

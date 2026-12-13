@@ -121,6 +121,17 @@ describe('field.watch', () => {
     expect(seen).toEqual([['abc', 'free']]) // one call, from before the burst to the end
   })
 
+  it('does not run for a burst that ends where it began', async () => {
+    const form = make({ schema, defaultValues: defaults })
+    const seen: unknown[] = []
+    form.field('plan').watch(({ value }) => void seen.push(value), { debounce: 20 })
+    form.field('plan').value = 'pro'
+    await wait(5)
+    form.field('plan').value = 'free'
+    await wait(50)
+    expect(seen).toEqual([])
+  })
+
   it('can run once at the start', () => {
     const form = make({ schema, defaultValues: defaults })
     const seen: unknown[] = []
@@ -153,6 +164,18 @@ describe('field.watch', () => {
     form.field('plan').value = 'b'
     await flush()
     expect(runs).toBe(1)
+  })
+
+  it('keeps running when the component that watched first goes away', async () => {
+    const form = make({ schema, defaultValues: defaults })
+    const first = effectScope()
+    const seen: string[] = []
+    first.run(() => form.field('plan').watch(() => void seen.push('plan')))
+    effectScope().run(() => form.field('country').watch(() => void seen.push('country')))
+    first.stop()
+    form.field('country').value = 'GH'
+    await flush()
+    expect(seen).toEqual(['country'])
   })
 })
 

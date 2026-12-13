@@ -48,6 +48,18 @@ describe('values', () => {
     expect(form.dirty.value).toBe(false)
   })
 
+  it('is clean again once a field with no default is reset', () => {
+    const form = make({
+      schema: z.object({ name: z.string(), nick: z.string().optional() }),
+      defaultValues: { name: 'Alex Morgan' },
+    })
+    form.field('nick').value = 'Alex'
+    expect(form.dirty.value).toBe(true)
+    form.field('nick').reset()
+    expect(form.field('nick').dirty).toBe(false)
+    expect(form.dirty.value).toBe(false)
+  })
+
   it('does not change the object it was given', () => {
     const initial = { name: 'Ada', tags: ['a'] }
     const form = make({ schema, defaultValues: initial })
@@ -594,6 +606,29 @@ describe('arrays', () => {
     expect(form.field('tags').error).toBeUndefined()
     form.field('tags').items[0]!.field.touch()
     expect(form.field('tags').error).toBe('Two tags')
+  })
+
+  it('forgets the state of rows a shorter list no longer has', async () => {
+    const form = make({ schema, defaultValues: { ...base, members: [{ name: '' }] } })
+    await warm(form)
+    form.setValue('members.0.name', 'Sam')
+    form.setValue('members.0.name', '')
+    form.field('members.0.name').touch()
+    form.setErrors({ 'members.0.name': 'Taken' })
+    expect(form.field('members.0.name').errors).toEqual(['Required', 'Taken'])
+    // `length = 0` on the model's list, or a whole list written, is not `field.clear()`.
+    form.model.members.value.length = 0
+    await flush()
+    form.field('members').push({ name: '' })
+    await flush()
+    expect(form.field('members.0.name').touched).toBe(false)
+    expect(form.field('members.0.name').error).toBeUndefined()
+    expect(form.field('members.0.name').allErrors.map((e) => e.message)).toEqual(['Required'])
+    form.field('members.0.name').touch()
+    form.setValue('members', [])
+    form.setValue('members', [{ name: '' }])
+    await flush()
+    expect(form.field('members.0.name').touched).toBe(false)
   })
 })
 
