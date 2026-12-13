@@ -1,12 +1,18 @@
 import { effectScope, nextTick, shallowRef } from 'vue'
-import { beforeAll, describe, expect, it } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as v from 'valibot'
 import { z } from 'zod'
 import type { StandardSchemaV1 } from '@standard-schema/spec'
 import { msg } from './i18n'
 import { useForm } from './use-form'
 
-const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+// Fake timers: debounces and slow rules run on the test's clock, so a loaded machine can't flake them.
+beforeEach(() => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }))
+afterEach(() => vi.useRealTimers())
+// A slow rule's own delay.
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+// The test moves the clock on, running what's due.
+const wait = async (ms: number) => void (await vi.advanceTimersByTimeAsync(ms))
 const flush = async (ms = 5) => {
   await nextTick()
   await wait(ms)
@@ -81,7 +87,7 @@ describe('rules', () => {
       rules: {
         username: async (value, { signal }) => {
           seen.push({ value, signal })
-          await wait(40)
+          await sleep(40)
           return `taken: ${value}`
         },
       },
@@ -237,7 +243,7 @@ describe('rules', () => {
       rules: {
         'members.*.email': async (value, { signal }) => {
           runs.push({ value, signal })
-          await wait(30)
+          await sleep(30)
           return value.startsWith('bad') ? 'Not allowed' : undefined
         },
       },
@@ -324,7 +330,7 @@ describe('rules after a list change, again', () => {
     (async (value: string, { values, signal }: any) => {
       seen.push(value)
       signals.push(signal)
-      if (ms) await wait(ms)
+      if (ms) await sleep(ms)
       const all = (values.members ?? []).map((member: any) => member.email)
       return all.indexOf(value) !== all.lastIndexOf(value) ? 'Duplicate' : undefined
     }) as never
