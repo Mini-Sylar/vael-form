@@ -24,6 +24,18 @@ export function ancestors(path: string): string[] {
   return out
 }
 
+/** Sets `key` as the copy's own value: `__proto__` from JSON data stays a key, not a prototype. */
+export const assign = (target: object, key: string, value: unknown): void => {
+  if (key === '__proto__')
+    Object.defineProperty(target, key, {
+      value,
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    })
+  else (target as Record<string, unknown>)[key] = value
+}
+
 export function getIn(root: unknown, segments: Segments): unknown {
   let current = root
   for (const key of segments) {
@@ -57,7 +69,7 @@ export function setIn(
     copy = container.slice()
     onCopyArray?.(container, copy)
   } else copy = { ...container }
-  ;(copy as Record<string, unknown>)[key] = next
+  assign(copy, key, next)
   return copy
 }
 
@@ -66,7 +78,7 @@ export function snapshot<T>(value: T): T {
   if (Array.isArray(value)) return value.map(snapshot) as T
   if (isPlainObject(value)) {
     const out: Record<string, unknown> = {}
-    for (const key of Object.keys(value)) out[key] = snapshot(value[key])
+    for (const key of Object.keys(value)) assign(out, key, snapshot(value[key]))
     return out as T
   }
   return value
