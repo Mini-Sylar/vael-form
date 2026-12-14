@@ -6,57 +6,60 @@ on:
 
 concurrency: ${{ github.workflow }}-${{ github.ref }}
 
-permissions:
-  contents: write
-  pull-requests: write
-  id-token: write
+# Each job asks for its own: the tests run with read access only, so code in a dependency they run
+# can't publish or push. Only the release job, which runs no tests, holds the publish token.
+permissions: {}
 
 jobs:
-  release:
+  verify:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     # Playwright's image has Chromium and every library it needs. Keep its tag at the lockfile's Playwright version.
     container:
       image: mcr.microsoft.com/playwright:v1.66.0-noble
     env:
       HUSKY: 0
     steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-      # In the container the checkout belongs to another user, and git won't read a repository it
-      # doesn't own (changesets needs it to find where the branch left main).
-      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
-
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: '24'
           cache: 'pnpm'
-          registry-url: 'https://registry.npmjs.org'
-
-      - run: npm install -g npm@latest
 
       - run: pnpm install
       - run: pnpm test
       - run: pnpm build
       - run: pnpm typecheck
 
-      # Diagnostic, to remove once publishing works: the claims npm checks the trusted publisher
-      # against. Only the decoded, non-secret claims are printed, never the token.
-      - name: Print the OIDC claims npm will see
-        env:
-          REQUEST_URL: ${{ env.ACTIONS_ID_TOKEN_REQUEST_URL }}
-        run: |
-          TOKEN=$(curl -sS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=npm:registry.npmjs.org" | node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(0,"utf8")).value)')
-          echo "::add-mask::$TOKEN"
-          TOKEN="$TOKEN" node -e '
-            const claims = JSON.parse(Buffer.from(process.env.TOKEN.split(".")[1], "base64url"));
-            for (const key of ["iss", "aud", "sub", "repository", "repository_owner", "repository_id", "repository_owner_id", "workflow", "workflow_ref", "job_workflow_ref", "ref", "event_name", "environment", "runner_environment"])
-              console.log(key.padEnd(20), JSON.stringify(claims[key]));
-          '
+  release:
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+      id-token: write
+    env:
+      HUSKY: 0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '24'
+          cache: 'pnpm'
+          registry-url: 'https://registry.npmjs.org'
+
+      # Trusted publishing needs npm 11.5 or later.
+      - run: npm install -g npm@latest
+
+      - run: pnpm install
 
       # Opens a "Version packages" PR from the changesets; merging it publishes to npm.
-      - uses: changesets/action@v2
+      - uses: changesets/action@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2
         with:
           publish-script: pnpm release
           version-script: pnpm version-packages

@@ -1,7 +1,7 @@
 import { toRef } from 'vue'
 import type { Ref } from 'vue'
 import type { FormCore } from './core'
-import { getIn, isIndex, isPlainObject, joinPath, snapshot, toSegments } from './path'
+import { assign, getIn, isIndex, isPlainObject, joinPath, snapshot, toSegments } from './path'
 import { isListShape, isObjectShape } from './shape'
 
 const hidden = (key: string) => key.startsWith('__v_')
@@ -29,7 +29,7 @@ export function createModel(core: FormCore): Record<string, Ref<unknown>> {
     for (const [key, item] of Object.entries(value)) {
       const next = plain(item)
       if (next !== item)
-        ((out ??= Array.isArray(value) ? [...value] : { ...value }) as any)[key] = next
+        assign((out ??= Array.isArray(value) ? [...value] : { ...value }), key, next)
     }
     return out ?? value
   }

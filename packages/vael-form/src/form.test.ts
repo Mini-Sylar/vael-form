@@ -642,3 +642,20 @@ describe('other libraries', () => {
     expect(form.field('a.n').error).toBe('Short')
   })
 })
+
+it('keeps a "__proto__" key from JSON data as data, never as the values\' prototype', async () => {
+  const data = () =>
+    JSON.parse('{"name":"Alex","__proto__":{"isAdmin":true},"o":{"__proto__":{"r":1}}}')
+  const form = make({ schema: z.object({ name: z.string() }), defaultValues: data() })
+  const read = () => form.values.value as Record<string, any>
+  for (const load of [() => {}, () => form.reset(data()), () => form.setValues(data())]) {
+    load()
+    await flush()
+    expect(read().isAdmin).toBeUndefined()
+    expect(read().o.r).toBeUndefined()
+    expect(Object.keys(read())).toContain('__proto__')
+  }
+  ;(form.field('__proto__.polluted' as never) as { value: unknown }).value = 'x'
+  ;(form.field('constructor.prototype.polluted' as never) as { value: unknown }).value = 'x'
+  expect(({} as Record<string, unknown>).polluted).toBeUndefined()
+})
