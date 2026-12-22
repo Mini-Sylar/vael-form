@@ -28,6 +28,8 @@ export interface Shape {
   const?: unknown
   /** A branch's discriminators, its `const` properties: read once. */
   consts?: [string, Shape][]
+  /** The properties `withGroups` has to look into, the rest being plain values: read once. */
+  nested?: [string, Shape][]
   /** A union's number, for the cache of each form's active branch. */
   id?: number
   /** Valibot's own schema, whose pipe holds its limits. */
@@ -144,7 +146,11 @@ function fill(given: Shape | undefined, value: unknown): unknown {
   if (shape?.type !== 'object' || !shape.properties) return value
   if (value !== undefined && !isPlainObject(value)) return value
   let out = value as Record<string, unknown> | undefined
-  for (const [key, prop] of Object.entries(shape.properties)) {
+  // Read once: a wide form's plain fields would each cost every keystroke.
+  shape.nested ??= Object.entries(shape.properties).filter(
+    ([, prop]) => prop.type === 'object' || prop.items || prop.anyOf || prop.oneOf,
+  )
+  for (const [key, prop] of shape.nested) {
     const current = out?.[key]
     const child = branchOf(prop, current)!
     if (Array.isArray(current)) {
@@ -167,7 +173,7 @@ function fill(given: Shape | undefined, value: unknown): unknown {
         continue
       }
     }
-    // Only a group can be missing: a wide form doesn't scan `required` for each of its fields.
+    // Only a group can be missing.
     if (child.type !== 'object') continue
     const missing = current === undefined && !!shape.required?.includes(key)
     // A missing group that may be `null` isn't made: it has one error, for the group.

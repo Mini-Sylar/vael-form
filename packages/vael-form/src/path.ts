@@ -14,6 +14,12 @@ export function isPlainObject(value: unknown): value is Record<string, unknown> 
   return proto === Object.prototype || proto === null
 }
 
+/** A test for `path` itself or anything under it; `''` is the whole form. */
+export function within(path = ''): (key: string) => boolean {
+  const prefix = `${path}.`
+  return (key) => !path || key === path || key.startsWith(prefix)
+}
+
 /** `'a.b'` -> `['', 'a', 'a.b']`: the path and everything above it. */
 export function ancestors(path: string): string[] {
   const out = ['']

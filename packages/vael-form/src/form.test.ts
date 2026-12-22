@@ -659,3 +659,27 @@ it('keeps a "__proto__" key from JSON data as data, never as the values\' protot
   ;(form.field('constructor.prototype.polluted' as never) as { value: unknown }).value = 'x'
   expect(({} as Record<string, unknown>).polluted).toBeUndefined()
 })
+
+it("a field's methods keep their field when destructured, and stay the same functions", () => {
+  const form = make({ schema, defaultValues: { name: 'Ada', ...base } })
+  const { touch, reset } = form.field('name')
+  expect(form.field('name').touch).toBe(touch)
+  touch()
+  expect(form.field('name').touched).toBe(true)
+  form.field('name').value = 'Grace'
+  reset()
+  expect(form.field('name').value).toBe('Ada')
+})
+
+it("the form's own error waits for the submit, not for a field to be left", async () => {
+  const own = z.object({ a: z.string(), b: z.string() }).refine((v) => v.a === v.b, 'Must match')
+  const form = make({ schema: own, defaultValues: { a: '', b: '' } })
+  await warm(form)
+  form.field('a').value = 'x'
+  form.field('a').touch()
+  await flush()
+  expect(form.allErrors.value).toEqual([{ path: '', message: 'Must match' }])
+  expect(form.errorList.value).toEqual([])
+  await form.handleSubmit()
+  expect(form.errorList.value).toEqual([{ path: '', message: 'Must match' }])
+})

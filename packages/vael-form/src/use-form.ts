@@ -69,73 +69,39 @@ export function useForm(
     options.id ?? (component ? useId() : undefined),
   )
 
-  // Each is made on first use: a form that doesn't read one never pays for it.
-  const once = <T>(make: () => T) => {
-    let made: T | undefined
-    return () => (made ??= make())
-  }
-  const model = once(() => createModel(core))
-  const errors = once(() => createTree(core, (path) => core.field(path).error))
-  const attrs = once(() => createTree(core, (path) => core.field(path).attrs))
-  const ref = <T>(read: () => T) => once(() => computed(read))
-  const values = ref(() => core.values.value)
-  const errorList = ref(() => core.shownErrors())
-  const allErrors = ref(() => core.allErrors())
-  const valid = ref(() => core.valid)
-  const dirty = ref(() => core.dirty)
-  const touched = ref(() => core.touchedSet.value.size > 0)
-  const pending = ref(() => core.pending)
-  const submitting = ref(() => core.submittingRef.value)
-  const submitCount = ref(() => core.submitCountRef.value)
-
   const form = {
-    get model() {
-      return model()
-    },
-    get errors() {
-      return errors()
-    },
-    get attrs() {
-      return attrs()
-    },
     field: (path: string) => core.field(path),
     watch: (path: string, handler: never, options?: never) =>
       core.watchField(path, handler, options),
-    get values() {
-      return values()
-    },
     setValue: core.setValue,
     setValues: core.setValues,
-    get errorList() {
-      return errorList()
-    },
-    get allErrors() {
-      return allErrors()
-    },
-    get valid() {
-      return valid()
-    },
-    get dirty() {
-      return dirty()
-    },
-    get touched() {
-      return touched()
-    },
-    get pending() {
-      return pending()
-    },
-    get submitting() {
-      return submitting()
-    },
-    get submitCount() {
-      return submitCount()
-    },
     validate: core.validate,
     handleSubmit: core.handleSubmit,
     reset: core.reset,
     setErrors: core.setErrors,
     clearErrors: core.clearErrors,
   } as unknown as Form<StandardSchemaV1>
+  // Each is made on first use: a form that doesn't read one never pays for it.
+  const parts: Record<string, () => object> = {
+    model: () => createModel(core),
+    errors: () => createTree(core, (path) => core.field(path).error),
+    attrs: () => createTree(core, (path) => core.field(path).attrs),
+    values: () => computed(() => core.values.value),
+    errorList: () => computed(() => core.errors(true)),
+    allErrors: () => computed(() => core.errors(false)),
+    valid: () => computed(() => core.valid),
+    dirty: () => computed(() => core.dirty),
+    touched: () => computed(() => core.touchedSet.value.size > 0),
+    pending: () => computed(() => core.pending),
+    submitting: () => computed(() => core.submittingRef.value),
+    submitCount: () => computed(() => core.submitCountRef.value),
+  }
+  const made: Record<string, object> = {}
+  for (const key in parts)
+    Object.defineProperty(form, key, {
+      enumerable: true,
+      get: () => (made[key] ??= parts[key]!()),
+    })
   core.owner = form
 
   if (component) provide(FORM_KEY, form as never)

@@ -2,7 +2,7 @@ import type { ShallowRef } from 'vue'
 import { groupIssues, messagesOf } from './issues'
 import { isSchema, schemaRule } from './schema-rule'
 import type { IssueMap, Message, RawIssue } from './issues'
-import { expand, getIn, isEqual, toSegments } from './path'
+import { ancestors, expand, getIn, isEqual, toSegments, within } from './path'
 import type { RuleContext, RuleInput, RuleResult } from './types'
 
 type Run = (value: unknown, context: RuleContext<unknown>) => RuleResult | Promise<RuleResult>
@@ -50,9 +50,9 @@ const NONE = Symbol('none')
  * decides, per path, whether a rule has to run, waits `debounce`, and keeps only the newest answer.
  */
 export class RuleEngine {
-  private readonly rules: Rule[]
-  private readonly host: RuleHost
-  private readonly states = new Map<string, State>()
+  readonly #rules: Rule[]
+  readonly #host: RuleHost
+  readonly #states = new Map<string, State>()
 
   constructor(
     rules: Record<string, RuleInput<never, never>> | undefined,
@@ -62,8 +62,8 @@ export class RuleEngine {
     private readonly issues: ShallowRef<IssueMap>,
     private readonly busy: ShallowRef<ReadonlySet<string>>,
   ) {
-    this.host = host
-    this.rules = Object.entries(rules ?? {}).map(([key, input]) => {
+    this.#host = host
+    this.#rules = Object.entries(rules ?? {}).map(([key, input]) => {
       const long = typeof input === 'function' || isSchema(input) ? { run: input } : input
       return {
         segments: key.split('.'),
@@ -74,30 +74,19 @@ export class RuleEngine {
     })
   }
 
-  get any(): boolean {
-    return this.rules.length > 0
-  }
-
-  /** Whether a rule for `path`, or under it, is waiting or running. */
-  pendingAt(path: string): boolean {
-    for (const key of this.busy.value) {
-      const at = key.slice(key.indexOf('|') + 1)
-      if (path === '' || at === path || at.startsWith(`${path}.`)) return true
-    }
-    return false
-  }
-
   /** After a schema run: starts the rules whose value changed and whose path has no error. */
   sync(schemaIssues: readonly RawIssue[]): void {
-    const values = this.host.latest
+    const values = this.#host.latest
     const seen = new Set<string>()
-    this.rules.forEach((rule, index) => {
+    // Every path with an error at it or under it.
+    const failing = new Set(schemaIssues.flatMap((issue) => ancestors(issue.path)))
+    this.#rules.forEach((rule, index) => {
       for (const path of expand(values, rule.segments)) {
         const key = `${index}|${path}`
         seen.add(key)
-        let state = this.states.get(key)
+        let state = this.#states.get(key)
         if (!state)
-          this.states.set(
+          this.#states.set(
             key,
             (state = {
               key,
@@ -112,16 +101,17 @@ export class RuleEngine {
           )
         const segments = toSegments(path)
         const value = getIn(values, segments)
-        const base = this.host.defaultAt(segments, values)
+        const base = this.#host.defaultAt(segments, values)
         const blocked =
-          schemaIssues.some((issue) => issue.path === path || issue.path.startsWith(`${path}.`)) ||
+          failing.has(path) ||
           (!!base && isEqual(value, base[0])) ||
           // A field of the union branch not picked: its value isn't submitted.
-          this.host.offBranch(segments, values)
+          this.#host.offBranch(segments, values)
         const recheck = state.recheck
         state.recheck = false
         if (blocked) {
-          if (!state.blocked || state.status !== 'idle' || state.messages.length) this.cancel(state)
+          if (!state.blocked || state.status !== 'idle' || state.messages.length)
+            this.#cancel(state)
           state.blocked = true
           state.value = value
           continue
@@ -133,52 +123,52 @@ export class RuleEngine {
             clearTimeout(state.timer)
             state.abort?.abort()
             state.run++
-            this.start(state, false)
+            this.#start(state, false)
           }
           continue
         }
-        this.cancel(state)
+        this.#cancel(state)
         state.value = value
         // a blur rule waits for the blur (or the submit)
         if (rule.on === 'blur') continue
-        this.start(state, false)
+        this.#start(state, false)
       }
     })
-    for (const [key, state] of this.states)
+    for (const [key, state] of this.#states)
       if (!seen.has(key)) {
-        this.cancel(state)
-        this.states.delete(key)
+        this.#cancel(state)
+        this.#states.delete(key)
       }
-    this.publish()
+    this.#publish()
   }
 
   /** A field was left: its `blur` rules run now. */
   blur(path: string): void {
-    for (const state of this.states.values())
+    for (const state of this.#states.values())
       if (
         state.path === path &&
         state.rule.on === 'blur' &&
         state.status === 'idle' &&
         !state.blocked
       )
-        this.start(state, true)
+        this.#start(state, true)
   }
 
   /** Runs every rule under `path` (or all) now, waits for them, and throws what one threw. */
   async settle(path?: string): Promise<void> {
-    const under = (at: string) => !path || at === path || at.startsWith(`${path}.`)
+    const under = within(path)
     const jobs: Promise<void>[] = []
-    for (const state of this.states.values()) {
+    for (const state of this.#states.values()) {
       if (!under(state.path) || state.blocked) continue
-      if (state.status === 'scheduled') jobs.push(this.exec(state))
+      if (state.status === 'scheduled') jobs.push(this.#exec(state))
       else if (state.status === 'running') jobs.push(state.promise!)
       else if (state.status === 'idle' || state.status === 'failed') {
-        this.setBusy(state, true)
-        jobs.push(this.exec(state))
+        this.#setBusy(state, true)
+        jobs.push(this.#exec(state))
       }
     }
     await Promise.all(jobs)
-    for (const state of this.states.values())
+    for (const state of this.#states.values())
       if (under(state.path) && state.error !== undefined) throw state.error
   }
 
@@ -186,10 +176,10 @@ export class RuleEngine {
   move(list: string, to: (path: string) => string | null): void {
     const states = new Map<string, State>()
     const busy = new Set<string>()
-    for (const state of this.states.values()) {
+    for (const state of this.#states.values()) {
       const path = to(state.path)
       if (path === null) {
-        this.cancel(state)
+        this.#cancel(state)
         continue
       }
       const key = state.key.slice(0, state.key.indexOf('|') + 1) + path
@@ -198,27 +188,27 @@ export class RuleEngine {
       if (state.messages.length && path.startsWith(`${list}.`)) state.recheck = true
       states.set(key, state)
     }
-    this.states.clear()
-    for (const [key, state] of states) this.states.set(key, state)
+    this.#states.clear()
+    for (const [key, state] of states) this.#states.set(key, state)
     this.busy.value = busy
-    this.publish()
+    this.#publish()
   }
 
   /** Forgets every answer: the values were replaced. */
   clear(): void {
-    for (const state of this.states.values()) this.cancel(state)
-    this.states.clear()
-    this.publish()
+    for (const state of this.#states.values()) this.#cancel(state)
+    this.#states.clear()
+    this.#publish()
   }
 
-  private start(state: State, immediate: boolean): void {
-    this.setBusy(state, true)
+  #start(state: State, immediate: boolean): void {
+    this.#setBusy(state, true)
     state.status = 'scheduled'
-    if (immediate || !state.rule.debounce) void this.exec(state)
-    else state.timer = setTimeout(() => void this.exec(state), state.rule.debounce)
+    if (immediate || !state.rule.debounce) void this.#exec(state)
+    else state.timer = setTimeout(() => void this.#exec(state), state.rule.debounce)
   }
 
-  private exec(state: State): Promise<void> {
+  #exec(state: State): Promise<void> {
     clearTimeout(state.timer)
     state.timer = undefined
     state.status = 'running'
@@ -230,7 +220,7 @@ export class RuleEngine {
     return (state.promise = Promise.resolve()
       .then(() =>
         state.rule.run(value, {
-          values: this.host.latest as never,
+          values: this.#host.latest as never,
           path,
           signal: abort.signal,
         }),
@@ -240,19 +230,19 @@ export class RuleEngine {
           if (run !== state.run) return
           state.messages = messagesOf(result)
           state.status = 'done'
-          this.setBusy(state, false)
-          this.publish()
+          this.#setBusy(state, false)
+          this.#publish()
         },
         (error: unknown) => {
           if (run !== state.run) return
           state.error = error ?? new Error('A rule failed')
           state.status = 'failed'
-          this.setBusy(state, false)
+          this.#setBusy(state, false)
         },
       ))
   }
 
-  private cancel(state: State): void {
+  #cancel(state: State): void {
     clearTimeout(state.timer)
     state.timer = undefined
     state.abort?.abort()
@@ -262,10 +252,10 @@ export class RuleEngine {
     state.promise = undefined
     state.error = undefined
     state.messages = []
-    this.setBusy(state, false)
+    this.#setBusy(state, false)
   }
 
-  private setBusy(state: State, on: boolean): void {
+  #setBusy(state: State, on: boolean): void {
     const set = this.busy.value
     if (set.has(state.key) === on) return
     const next = new Set(set)
@@ -274,9 +264,9 @@ export class RuleEngine {
     this.busy.value = next
   }
 
-  private publish(): void {
+  #publish(): void {
     const issues: RawIssue[] = []
-    for (const state of this.states.values())
+    for (const state of this.#states.values())
       for (const message of state.messages)
         issues.push(
           typeof message === 'string'

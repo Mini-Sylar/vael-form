@@ -27,7 +27,8 @@ export function msg(
 export function parseMessage(message: string): Tagged | undefined {
   if (!message.startsWith(MESSAGE_TAG)) return undefined
   const rest = message.slice(MESSAGE_TAG.length)
-  const space = rest.indexOf(' ')
+  // The values start at ` {"`; a space alone may be the key's own ("Email is required").
+  const space = rest.indexOf(' {"')
   const keys = (space === -1 ? rest : rest.slice(0, space)).split(KEY_SEPARATOR)
   if (space === -1) return { keys }
   try {

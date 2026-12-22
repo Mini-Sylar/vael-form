@@ -1,7 +1,6 @@
+import { NOT_A_KEY } from './constants'
 import type { FormCore } from './core'
 import { joinPath, toSegments } from './path'
-
-const NOT_A_KEY = new Set(['toString', 'valueOf', 'toJSON', 'constructor'])
 
 /**
  * The shape of the form's values with something at each field: a group is a nested tree, anything

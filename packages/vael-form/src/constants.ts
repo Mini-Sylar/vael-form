@@ -41,3 +41,11 @@ export const FIELD_KEY_LIST = [
 ] as const
 
 export const FIELD_KEYS: ReadonlySet<string> = new Set(FIELD_KEY_LIST)
+
+/** What JavaScript asks any object for: never a field of the form. */
+export const NOT_A_KEY: ReadonlySet<string> = new Set([
+  'toString',
+  'valueOf',
+  'toJSON',
+  'constructor',
+])

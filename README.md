@@ -1,6 +1,6 @@
 # vael-form
 
-Vue-first forms on [Standard Schema](https://standardschema.dev): Zod, Valibot, ArkType, Yup, Joi, Effect... No components, and no dependency on vael-ui: it works with plain inputs and with any component library. Works in VDOM and Vapor. About 8.6 KB gzipped, plus small chunks that load only when a form needs them (`rules`, the i18n catalog, the schema's limits).
+Vue-first forms on [Standard Schema](https://standardschema.dev): Zod, Valibot, ArkType, Yup, Joi, Effect... No components, and no dependency on vael-ui: it works with plain inputs and with any component library. Works in VDOM and Vapor. About 10 KB gzipped, plus small chunks that load only when a form needs them (`rules`, the i18n catalog, the schema's limits).
 
 ```vue
 <script setup lang="ts">
@@ -473,11 +473,13 @@ useForm({
 
 When a browser autofills a field it plays back a whole interaction in a few milliseconds: focus, input, change, blur (Chrome does this at your first click on the page). The blur is not the user leaving the field, so a field that still holds an autofilled value doesn't count as left: no error appears for it until the user types in it, or until the form is submitted, which shows everything. The check is the `:autofill` selector (`:-webkit-autofill` in Safari), through `attrs.x.onFocusout`; `field.touch()` is still immediate.
 
+Switching to another tab or window isn't leaving the field either, nor is a browser popup that takes focus from the page: the field still has focus when the user comes back.
+
 ### Errors that move the page
 
 An error that appears pushes what is below it down, and a button that moves between mouse-down and mouse-up loses the click: type a bad email, press "Sign up", and the press never lands. Two things stop it:
 
-- A field that loses focus to a mouse press (or a finger) waits for the release before it counts as left, so the click happens first and the error appears right after. Leaving with the keyboard shows it at once, and `field.touch()` is always immediate.
+- A field that loses focus to a mouse press or a tap waits for the release before it counts as left, so the click happens first and the error appears right after. Leaving with the keyboard shows it at once, and `field.touch()` is always immediate.
 - Reserve a line for the error. Keep the element in the page even when it is empty, and give it a `min-height`; `aria-describedby` points at it only while the field is invalid.
 
 ```vue

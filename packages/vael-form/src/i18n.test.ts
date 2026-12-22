@@ -21,6 +21,14 @@ describe('msg', () => {
     expect(parseMessage(msg(['a.b.c', 'a.b']))).toEqual({ keys: ['a.b.c', 'a.b'] })
   })
 
+  it('takes a sentence as the key, as catalogs keyed by their own text do', () => {
+    expect(parseMessage(msg('Email is required'))).toEqual({ keys: ['Email is required'] })
+    expect(parseMessage(msg('At least {n} letters', { n: 3 }))).toMatchObject({
+      keys: ['At least {n} letters'],
+      params: { n: 3 },
+    })
+  })
+
   it('leaves ordinary messages alone', () => {
     expect(parseMessage('Required')).toBeUndefined()
   })
