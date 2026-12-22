@@ -357,8 +357,12 @@ it('keeps a wide union’s attrs about as quick as a plain form’s on each keys
     scope.stop()
     return performance.now() - start
   }
-  await time(plain) // warm up
-  const [one, many] = [await time(plain), await time(union)]
+  // The best of several, in turn: a busy moment can only make a run slower.
+  let [one, many] = [Infinity, Infinity]
+  for (let i = 0; i < 6; i++) {
+    one = Math.min(one, await time(plain))
+    many = Math.min(many, await time(union))
+  }
   expect(many).toBeLessThan(one * 1.5) // attrs once read every branch, then followed every value
 })
 

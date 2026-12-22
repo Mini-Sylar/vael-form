@@ -161,7 +161,8 @@ function fill(given: Shape | undefined, value: unknown): unknown {
       const [list, other] = [child, ...(child.anyOf ?? [])].filter(
         (one) => one.items && !one.prefixItems,
       )
-      if (list && !other) {
+      // Rows of plain fields have none.
+      if (list && !other && list.items!.nested?.length !== 0) {
         let rows = filled.get(current)
         if (rows?.[0] !== list) {
           const made = current.map((row) =>

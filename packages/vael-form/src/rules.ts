@@ -1,8 +1,10 @@
 import type { ShallowRef } from 'vue'
-import { groupIssues, messagesOf } from './issues'
+import { RULES, groupIssues } from './issues'
+import { expand, messagesOf } from './answers'
 import { isSchema, schemaRule } from './schema-rule'
-import type { IssueMap, Message, RawIssue } from './issues'
-import { ancestors, expand, getIn, isEqual, toSegments, within } from './path'
+import type { Message } from './answers'
+import type { IssueMap, RawIssue } from './issues'
+import { ancestors, getIn, isEqual, toSegments, within } from './path'
 import type { RuleContext, RuleInput, RuleResult } from './types'
 
 type Run = (value: unknown, context: RuleContext<unknown>) => RuleResult | Promise<RuleResult>
@@ -41,6 +43,8 @@ export interface RuleHost {
   readonly latest: unknown
   defaultAt(segments: readonly string[], values: unknown): [unknown] | undefined
   offBranch(segments: readonly string[], values: unknown): boolean
+  readonly issues: readonly IssueMap[]
+  putIssues(source: number, next: IssueMap): void
 }
 
 const NONE = Symbol('none')
@@ -58,8 +62,7 @@ export class RuleEngine {
     rules: Record<string, RuleInput<never, never>> | undefined,
     debounce: number,
     host: RuleHost,
-    /** The rules' errors by path, and where a rule is waiting or running: the form owns them. */
-    private readonly issues: ShallowRef<IssueMap>,
+    /** Where a rule is waiting or running: the form owns it. */
     private readonly busy: ShallowRef<ReadonlySet<string>>,
   ) {
     this.#host = host
@@ -273,6 +276,6 @@ export class RuleEngine {
             ? { path: state.path, message }
             : { path: state.path, ...message },
         )
-    this.issues.value = groupIssues(issues, this.issues.value)
+    this.#host.putIssues(RULES, groupIssues(issues, this.#host.issues[RULES]!))
   }
 }

@@ -83,7 +83,7 @@ export function createModel(core: FormCore): Record<string, Ref<unknown>> {
     let made = views.get(id)
     if (made) return made
     const segments = toSegments(path)
-    const current = () => getIn(core.values.value, segments)
+    const current = () => core.field(path).value
     const keysOf = (): string[] => {
       const value = current()
       return Array.isArray(value) || isPlainObject(value) ? Object.keys(value) : []

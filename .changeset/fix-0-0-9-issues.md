@@ -14,10 +14,13 @@
 
 ## Faster and lighter
 
+- **A long list no longer slows typing:** a keystroke now reaches only the field it is in and the groups around it. Before, it woke every field in the form. In a list of 1000 rows a keystroke is about 8 times faster, and in one of 10,000 rows over 25 times. Adding a row at the end no longer renders the others.
+- **A field renders for its own changes only:** when one field's error appeared or cleared, every component that reads an `error`, `errors`, `valid` or `pending` rendered again. Now only that field's does.
+- **Less memory per form:** forms share the code behind `form.errors`, `form.valid` and the rest, and make their lists when they are needed. A form takes about 40% less memory before its fields, and one with 10 fields about 17% less.
 - **Less memory per field:** a field makes its parts when they are first read. A form of 20 inputs takes about a quarter less memory.
 - **Less work per keystroke and per blur:** a keystroke no longer looks for missing groups in a schema's plain fields, and leaving a field no longer makes every valid field check its errors again.
 - **Long lists full of errors:** whether a field is `valid`, and whether its error shows, is now one lookup instead of a look through every error in the form. With 1000 errors it is 3 to 4 times faster.
 - **Long lists mount faster:** rows of plain fields are no longer searched for missing groups, and fields share what they were each given a copy of. A list of 1000 rows is ready about a quarter sooner and takes about a quarter less memory.
-- **Quicker lists:** a row's fields are kept with the row, so finding `item.field.name` again takes no path. With 1000 rows, typing is about 18% faster, and adding or removing a row about 20%.
+- **Quicker rows:** a row's fields are kept with the row, so finding `item.field.name` again takes no path.
 - **One reading per schema:** forms made with the same schema, such as a dialog opened again, share what was read from it.
-- **A smaller core:** under 10,000 bytes gzipped, and the library's private members now minify in your app.
+- **A smaller core:** under 10,000 bytes gzipped. The library's private members now minify in your app, and code only `rules` and `validate` use loads with them.

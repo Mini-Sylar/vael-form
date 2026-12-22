@@ -1,13 +1,13 @@
 import { NOT_A_KEY } from './constants'
 import type { FormCore } from './core'
-import { joinPath, named, toSegments } from './path'
+import { joinPath, named } from './path'
 
 /**
- * The shape of the form's values with something at each field: a group is a nested tree, anything
- * else (a list too) is a field, whose `leaf` is read when it is asked for. It follows the values, so
+ * The shape of the form's values with a part of each field in it: a group is a nested tree, anything
+ * else (a list too) is a field, whose `part` is read when it is asked for. It follows the values, so
  * `errors.email` stays current when destructured.
  */
-export function createTree(core: FormCore, leaf: (path: string) => unknown): object {
+export function createTree(core: FormCore, part: 'error' | 'attrs'): object {
   const nodes = new Map<string, object>()
   const node = (path: string): object => {
     let made = nodes.get(path)
@@ -17,9 +17,8 @@ export function createTree(core: FormCore, leaf: (path: string) => unknown): obj
         {
           get: named((key) => {
             if (NOT_A_KEY.has(key)) return undefined
-            const child = joinPath(path, key)
-            const segments = toSegments(child)
-            return core.groupAt(segments, core.read(segments)) ? node(child) : leaf(child)
+            const field = core.field(joinPath(path, key))
+            return core.groupAt(field.segments, field.value) ? node(field.path) : field[part]
           }),
         },
       )

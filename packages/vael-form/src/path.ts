@@ -23,9 +23,8 @@ export function within(path = ''): (key: string) => boolean {
 /** `'a.b'` -> `['', 'a', 'a.b']`: the path and everything above it. */
 export function ancestors(path: string): string[] {
   const out = ['']
-  if (path === '') return out
-  let at = -1
-  while ((at = path.indexOf('.', at + 1)) !== -1) out.push(path.slice(0, at))
+  if (!path) return out
+  for (let at = 0; (at = path.indexOf('.', at + 1)) > 0;) out.push(path.slice(0, at))
   out.push(path)
   return out
 }
@@ -122,36 +121,6 @@ export function isEqual(a: unknown, b: unknown): boolean {
     return true
   }
   return false
-}
-
-/** `members.*.email` against the values: every path it stands for now. */
-export function expand(values: unknown, segments: readonly string[]): string[] {
-  let paths = ['']
-  let nodes: unknown[] = [values]
-  for (const segment of segments) {
-    const nextPaths: string[] = []
-    const nextNodes: unknown[] = []
-    paths.forEach((path, i) => {
-      const node = nodes[i]
-      if (segment === '*') {
-        if (Array.isArray(node))
-          node.forEach((child, index) => {
-            nextPaths.push(joinPath(path, String(index)))
-            nextNodes.push(child)
-          })
-      } else {
-        nextPaths.push(joinPath(path, segment))
-        nextNodes.push(
-          node !== null && typeof node === 'object'
-            ? (node as Record<string, unknown>)[segment]
-            : undefined,
-        )
-      }
-    })
-    paths = nextPaths
-    nodes = nextNodes
-  }
-  return paths
 }
 
 /**

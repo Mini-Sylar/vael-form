@@ -48,6 +48,47 @@ function validatorSchema(rules: unknown): StandardSchemaV1 {
   }
 }
 
+const CORE = Symbol('core')
+
+/**
+ * The properties every form shares, each made when a form's is first read: `views` as they are,
+ * `state` as a computed.
+ */
+const lazily = (
+  views: Record<string, (core: FormCore) => object>,
+  state: Record<string, (core: FormCore) => unknown>,
+): PropertyDescriptorMap => {
+  const out: PropertyDescriptorMap = {}
+  for (const key in { ...views, ...state })
+    out[key] = {
+      enumerable: true,
+      get(this: { [CORE]: FormCore }) {
+        const core = this[CORE]
+        return (core.views[key] ??= views[key]?.(core) ?? computed(() => state[key]!(core)))
+      },
+    }
+  return out
+}
+
+const VIEWS = /* @__PURE__ */ lazily(
+  {
+    model: createModel,
+    errors: (core) => createTree(core, 'error'),
+    attrs: (core) => createTree(core, 'attrs'),
+  },
+  {
+    values: (core) => core.values.value,
+    errorList: (core) => core.errors(true),
+    allErrors: (core) => core.errors(false),
+    valid: (core) => core.valid,
+    dirty: (core) => core.dirty,
+    touched: (core) => core.touchedSet.value.size > 0,
+    pending: (core) => core.pending,
+    submitting: (core) => core.submittingRef.value,
+    submitCount: (core) => core.submitCountRef.value,
+  },
+)
+
 /** A form validated by plain `validate` rules, typed from `defaultValues` or from `useForm<Values>`... */
 export function useForm<T extends object = Record<string, unknown>>(
   options: PlainFormOptions<T>,
@@ -81,29 +122,9 @@ export function useForm(
     setErrors: core.setErrors,
     clearErrors: core.clearErrors,
   } as unknown as Form<StandardSchemaV1>
-  // Each is made on first use: a form that doesn't read one never pays for it.
-  const views: Record<string, () => object> = {
-    model: () => createModel(core),
-    errors: () => createTree(core, (path) => core.field(path).error),
-    attrs: () => createTree(core, (path) => core.field(path).attrs),
-  }
-  const state: Record<string, () => unknown> = {
-    values: () => core.values.value,
-    errorList: () => core.errors(true),
-    allErrors: () => core.errors(false),
-    valid: () => core.valid,
-    dirty: () => core.dirty,
-    touched: () => core.touchedSet.value.size > 0,
-    pending: () => core.pending,
-    submitting: () => core.submittingRef.value,
-    submitCount: () => core.submitCountRef.value,
-  }
-  const made: Record<string, object> = {}
-  for (const key in { ...views, ...state })
-    Object.defineProperty(form, key, {
-      enumerable: true,
-      get: () => (made[key] ??= views[key]?.() ?? computed(state[key]!)),
-    })
+  // Shared by every form, and each made on first use: one that isn't read costs nothing.
+  Object.defineProperty(form, CORE, { value: core })
+  Object.defineProperties(form, VIEWS)
   core.owner = form
 
   if (component) provide(FORM_KEY, form as never)

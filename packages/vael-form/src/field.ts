@@ -1,9 +1,9 @@
-import { computed } from 'vue'
-import type { ComputedRef } from 'vue'
+import { computed, shallowRef, triggerRef } from 'vue'
+import type { ComputedRef, ShallowRef } from 'vue'
 import type { FormCore } from './core'
 import type { RawIssue } from './issues'
 import { NOT_A_KEY } from './constants'
-import { named, snapshot, toSegments } from './path'
+import { getIn, isEqual, named, snapshot, toSegments } from './path'
 import { isAutofilled } from './autofill'
 import { afterPointer, holdsFocus, trackPointer } from './pointer'
 import type { Segments } from './path'
@@ -45,6 +45,8 @@ const METHODS = {
     core.arrayOp(path, () => values.map(() => -1), snapshot(values), false),
 } satisfies Record<string, (field: FieldImpl, ...args: any[]) => unknown>
 
+export type FieldMethod = keyof typeof METHODS
+
 /**
  * One field's view of the form: reads and writes the value at its path. A form has one per input, so
  * each part of it is made when it is first read.
@@ -56,10 +58,13 @@ export class FieldImpl {
 
   #methods?: Record<string, Method>
   #children?: Map<string, unknown>
-  #valueRef?: ComputedRef<unknown>
+  #seen?: ShallowRef<unknown>
+  #heard?: ShallowRef<unknown>
   #touchedRef?: ComputedRef<boolean>
   #dirtyRef?: ComputedRef<boolean>
-  #invalidRef?: ComputedRef<boolean>
+  #validRef?: ComputedRef<boolean>
+  #pendingRef?: ComputedRef<boolean>
+  #shownRef?: ComputedRef<readonly RawIssue[]>
   #attrsRef?: ComputedRef<FieldAttrs>
   #itemsRef?: ComputedRef<readonly ArrayItem<unknown>[]>
 
@@ -72,6 +77,21 @@ export class FieldImpl {
   /** Vue must not wrap a field (in a store, a reactive object): it reads its own state. */
   get __v_skip(): boolean {
     return true
+  }
+
+  /** Its value may have changed: whoever reads it hears of it only when it did. */
+  static sync(field?: FieldImpl): void {
+    if (field && field.#seen) field.#seen.value = getIn(field.core.latest, field.segments)
+  }
+
+  /** Its issues changed, or those of a field under it. */
+  static hear(field?: FieldImpl): void {
+    if (field && field.#heard) triggerRef(field.#heard)
+  }
+
+  /** Follows its own issues: another field's error is no reason to look again. */
+  #follow(): void {
+    void (this.#heard ??= shallowRef()).value
   }
 
   /** What `form.field('a').b` is: kept here, so finding it again takes no path. */
@@ -109,45 +129,18 @@ export class FieldImpl {
   }
 
   /** A method that keeps its field when destructured, and stays the same function. */
-  #method(name: keyof typeof METHODS): Method {
+  #method(name: FieldMethod): Method {
     return ((this.#methods ??= {})[name] ??= (METHODS[name] as Method).bind(null, this))
   }
 
-  get touch(): Method {
-    return this.#method('touch')
-  }
-  get untouch(): Method {
-    return this.#method('untouch')
-  }
-  get watch(): Method {
-    return this.#method('watch')
-  }
-  get validate(): Method {
-    return this.#method('validate')
-  }
-  get reset(): Method {
-    return this.#method('reset')
-  }
-  get push(): Method {
-    return this.#method('push')
-  }
-  get insert(): Method {
-    return this.#method('insert')
-  }
-  get remove(): Method {
-    return this.#method('remove')
-  }
-  get move(): Method {
-    return this.#method('move')
-  }
-  get swap(): Method {
-    return this.#method('swap')
-  }
-  get replace(): Method {
-    return this.#method('replace')
-  }
-  get clear(): Method {
-    return this.#method('clear')
+  // One getter for all of them: written out, twelve cost every form 76 bytes.
+  static {
+    for (const name in METHODS)
+      Object.defineProperty(this.prototype, name, {
+        get(this: FieldImpl) {
+          return this.#method(name as FieldMethod)
+        },
+      })
   }
 
   get id(): string {
@@ -174,10 +167,9 @@ export class FieldImpl {
       if (isAutofilled(event?.target)) return
       afterPointer(core.leaving(path))
     }
-    this.#invalidRef = computed(() => this.#shown().length > 0)
     return computed(() => {
       trackPointer()
-      const invalid = this.#invalidRef!.value
+      const invalid = this.#shown().length > 0
       const attrs = {
         ...core.schemaAttrs(segments),
         id,
@@ -192,29 +184,37 @@ export class FieldImpl {
   }
 
   #makeItems(): ComputedRef<readonly ArrayItem<unknown>[]> {
-    const { core, segments } = this
     let items: readonly ArrayItem<unknown>[] = NO_ITEMS
+    let last: string[] | undefined
     return computed(() => {
-      const array = core.read(segments)
+      const array = this.value
       if (!Array.isArray(array)) return NO_ITEMS
-      const keys = core.keysOf(array)
-      if (items.length === keys.length && items.every((item, i) => item.key === keys[i]))
-        return items
-      return (items = keys.map((key, index) => ({
-        key,
-        index,
-        field: this.#child(`${index}`) as never,
-      })))
+      const keys = this.core.keysOf(array)
+      // An edit inside a row keeps the list's keys, the same array of them.
+      if (keys === last) return items
+      last = keys
+      // A row still where it was keeps its item, so its component doesn't render for another's.
+      return (items = keys.map((key, index) =>
+        items[index]?.key === key
+          ? items[index]
+          : { key, index, field: this.#child(`${index}`) as never },
+      ))
     })
   }
 
-  /** The errors to show for this path: the schema's and the rules' once visible, the server's always. */
+  /** The errors to show for this path. The same list until they change, so no other field's error is followed. */
   #shown(): readonly RawIssue[] {
-    return this.core.shownAt(this.path)
+    return (this.#shownRef ??= computed(() => {
+      this.#follow()
+      return this.core.shownAt(this.path)
+    })).value
   }
 
   get value(): unknown {
-    return (this.#valueRef ??= computed(() => this.core.read(this.segments))).value
+    const now = getIn(this.core.latest, this.segments)
+    // Read to be followed; the value itself is always the form's own, never one behind.
+    void (this.#seen ??= shallowRef(now)).value
+    return now
   }
   set value(value: unknown) {
     this.core.setValue(this.path, value)
@@ -230,6 +230,7 @@ export class FieldImpl {
   }
 
   get allErrors(): FormError[] {
+    this.#follow()
     return this.core.rawIssuesAt(this.path).map((issue) => ({
       path: issue.path,
       message: this.core.resolve(issue),
@@ -240,13 +241,19 @@ export class FieldImpl {
     return (this.#touchedRef ??= computed(() => this.core.touchedSet.value.has(this.path))).value
   }
   get dirty(): boolean {
-    return (this.#dirtyRef ??= computed(() => this.core.changedAt(this.segments))).value
+    return (this.#dirtyRef ??= computed(() => {
+      void this.core.moves.value
+      return !isEqual(this.value, this.core.defaultAt(this.segments)?.[0])
+    })).value
   }
   get valid(): boolean {
-    return !this.core.hasIssuesUnder(this.path)
+    return (this.#validRef ??= computed(() => {
+      this.#follow()
+      return !this.core.hasIssuesUnder(this.path)
+    })).value
   }
   get pending(): boolean {
-    return this.core.pendingAt(this.path)
+    return (this.#pendingRef ??= computed(() => this.core.pendingAt(this.path))).value
   }
   get attrs(): FieldAttrs {
     return (this.#attrsRef ??= this.#makeAttrs()).value

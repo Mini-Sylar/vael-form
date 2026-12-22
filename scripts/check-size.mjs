@@ -8,7 +8,7 @@ import { gzipSync } from 'node:zlib'
 
 const dir = '.size'
 const budgets = {
-  core: 9984, // 0.0.9: one copy of what the proxies, chunks and server errors each repeated
+  core: 9984, // 0.0.9: a write tells only the fields it is for, so a long list costs a keystroke nothing
   rules: 1536,
   catalog: 1984, // ArkType 3 messages
   validator: 1280,
