@@ -16,5 +16,7 @@
 
 - **Less memory per field:** a field makes its parts when they are first read. A form of 20 inputs takes about a quarter less memory.
 - **Less work per keystroke and per blur:** a keystroke no longer looks for missing groups in a schema's plain fields, and leaving a field no longer makes every valid field check its errors again.
+- **Long lists full of errors:** whether a field is `valid`, and whether its error shows, is now one lookup instead of a look through every error in the form. With 1000 errors it is 3 to 4 times faster.
+- **Long lists mount faster:** rows of plain fields are no longer searched for missing groups. A list of 1000 rows is ready about 20% sooner and takes about 9% less memory.
 - **One reading per schema:** forms made with the same schema, such as a dialog opened again, share what was read from it.
 - **A smaller core after your build:** the library's private members now minify in your app.

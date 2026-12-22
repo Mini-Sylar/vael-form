@@ -126,7 +126,8 @@ export class FieldImpl {
   }
 
   #makeAttrs(): ComputedRef<FieldAttrs> {
-    const { core, path, segments, id, errorId } = this
+    const { core, path, segments, id } = this
+    const errorId = `${id}-error`
     // Leaving the element the attrs are on: an input, or a whole fieldset or component (`focusout`
     // bubbles, `blur` doesn't), so moving between its own parts is not leaving it.
     // Leaving with a mouse press waits for the release, so the click isn't lost to its error.
@@ -230,7 +231,7 @@ export class FieldImpl {
  */
 export function createNode(core: FormCore, path: string): unknown {
   const field = path === '' ? undefined : core.field(path)
-  const segments = toSegments(path)
+  const segments = field?.segments ?? []
   const isField = (key: string) =>
     field !== undefined && FIELD_KEYS.has(key) && !core.isGroup(segments)
 

@@ -131,6 +131,8 @@ export function branchOf(shape: Shape | undefined, value: unknown): Shape | unde
  * `value` itself when nothing is missing.
  */
 export function withGroups(given: Shape | undefined, value: unknown): unknown {
+  // Plain fields only, as most rows are: no group to miss.
+  if (given?.nested?.length === 0) return value
   // Values are never changed in place: a list or a row the edit didn't reach is not read again.
   const done = isPlainObject(value) ? filled.get(value as object) : undefined
   if (done && done[0] === given) return done[1]

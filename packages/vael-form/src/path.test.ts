@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ancestors, getIn, isEqual, setIn, snapshot, toSegments } from './path'
+import { ancestors, covers, getIn, isEqual, setIn, snapshot, toSegments } from './path'
 
 describe('path', () => {
   it('splits and walks paths', () => {
@@ -12,6 +12,19 @@ describe('path', () => {
   it('lists a path and everything above it', () => {
     expect(ancestors('')).toEqual([''])
     expect(ancestors('a.b.c')).toEqual(['', 'a', 'a.b', 'a.b.c'])
+  })
+
+  it('finds a path at or above the keys, the same on every ask', () => {
+    const keys = new Set(['rows.1.name', 'rows.10', 'a'])
+    // The first ask looks through the keys, the later ones a set made from them.
+    for (let ask = 0; ask < 3; ask++) {
+      for (const path of ['', 'rows', 'rows.1', 'rows.1.name', 'rows.10', 'a'])
+        expect(covers(keys, path), path).toBe(true)
+      for (const path of ['row', 'rows.0', 'rows.1.name.x', 'rows.10.name', 'b'])
+        expect(covers(new Set(keys), path) || covers(keys, path), path).toBe(false)
+    }
+    expect(covers(new Set(), '')).toBe(false)
+    expect(covers(new Map([['', 1]]), 'a')).toBe(false)
   })
 
   it('sets without touching the original, sharing what did not change', () => {

@@ -30,6 +30,23 @@ export function ancestors(path: string): string[] {
   return out
 }
 
+type Keys = ReadonlySet<string> | ReadonlyMap<string, unknown>
+
+const covered = new WeakMap<Keys, ReadonlySet<string> | null>()
+
+/**
+ * Whether `keys`, which never change in place, have `path` or anything under it. The first question
+ * looks through them; a second one, from another field, is worth a set of every path they cover.
+ */
+export function covers(keys: Keys, path = ''): boolean {
+  if (!path || !keys.size || keys.has(path)) return keys.size > 0
+  let paths = covered.get(keys)
+  if (paths) return paths.has(path)
+  const all = [...keys.keys()]
+  covered.set(keys, (paths = paths === null ? new Set(all.flatMap(ancestors)) : null))
+  return paths ? paths.has(path) : all.some(within(path))
+}
+
 /** Sets `key` as the copy's own value: `__proto__` from JSON data stays a key, not a prototype. */
 export const assign = (target: object, key: string, value: unknown): void => {
   if (key === '__proto__')

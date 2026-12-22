@@ -23,6 +23,7 @@ import { DEFAULT_PREFIX } from './constants'
 import type { describeIssue } from './standard'
 import {
   ancestors,
+  covers,
   getIn,
   isEqual,
   isIndex,
@@ -110,17 +111,18 @@ function keep(set: ReadonlySet<string>, ok: (key: string) => boolean): ReadonlyS
   return next.size === set.size ? set : next
 }
 
+/** `set` without `path` and what is under it. */
+function drop(set: ReadonlySet<string>, path?: string): ReadonlySet<string> {
+  const under = within(path)
+  return keep(set, (key) => !under(key))
+}
+
 function remapSet(
   set: ReadonlySet<string>,
   prefix: string,
   remap: (index: number) => number | null,
 ) {
-  const next = new Set<string>()
-  for (const key of set) {
-    const moved = remapKey(key, prefix, remap)
-    if (moved !== null) next.add(moved)
-  }
-  return next
+  return new Set([...set].flatMap((key) => remapKey(key, prefix, remap) ?? []))
 }
 
 type SubmitHandler = (values: any, context: SubmittedContext<StandardSchemaV1>) => unknown
@@ -291,12 +293,9 @@ export class FormCore {
     const setting: ShowErrorsFor | undefined =
       this.#options.showErrors ?? this.#config()?.showErrors
     if (typeof setting !== 'object') return setting ?? 'edited'
-    const above = ancestors(path)
-    for (let i = above.length - 1; i > 0; i--) {
-      const mode = (setting as Record<string, ShowErrors | undefined>)[above[i]!]
-      if (mode) return mode
-    }
-    return setting.default ?? 'edited'
+    const modes = setting as Record<string, ShowErrors | undefined>
+    const nearest = ancestors(path).findLast((key) => key && modes[key])
+    return modes[nearest ?? 'default'] ?? 'edited'
   }
 
   #label(path: string): string {
@@ -586,11 +585,7 @@ export class FormCore {
 
   touch = (path: string): void => {
     add(this.touchedSet, path)
-    const fresh = this.freshSet.value
-    if (fresh.size) {
-      const above = ancestors(path)
-      this.freshSet.value = keep(fresh, (key) => !above.includes(key))
-    }
+    this.freshSet.value = keep(this.freshSet.value, (key) => !within(key)(path))
     if (!this.#hasRules) return
     // Left before its value was checked (an async schema, the rules still loading): run after.
     if (this.#synced === this.latest) this.#engine?.blur(path)
@@ -609,39 +604,32 @@ export class FormCore {
   /** Forgets that `path` was touched (and shown); `edits` also forgets that it was changed. */
   untouch(path: string, edits = false): void {
     this.resets++
-    const under = within(path)
-    const drop = (set: ReadonlySet<string>) => keep(set, (key) => !under(key))
-    this.touchedSet.value = drop(this.touchedSet.value)
-    this.revealedSet.value = drop(this.revealedSet.value)
+    this.touchedSet.value = drop(this.touchedSet.value, path)
+    this.revealedSet.value = drop(this.revealedSet.value, path)
     // Held back from a submit or step check already made, so its errors wait until it is left again.
     add(this.freshSet, path)
-    if (edits) this.editedSet.value = drop(this.editedSet.value)
+    if (edits) this.editedSet.value = drop(this.editedSet.value, path)
   }
 
   /** A submit or step check includes the rows under `path` (all of them without one). */
   #include(path?: string): void {
-    const fresh = this.freshSet.value
-    const under = within(path)
-    if (fresh.size) this.freshSet.value = keep(fresh, (key) => !under(key))
+    this.freshSet.value = drop(this.freshSet.value, path)
   }
 
   /** Whether the schema's issues at `path` are to be shown. Server issues always are. */
   isVisible(path: string): boolean {
-    const fresh = this.freshSet.value
+    const inside = (set: ReadonlySet<string>) =>
+      set.size > 0 && ancestors(path).some((key) => set.has(key))
     // A row added after the submit wasn't part of it: it earns its errors like any other.
-    if (!fresh.size || !ancestors(path).some((key) => fresh.has(key))) {
-      if (this.submitCountRef.value > 0) return true
-      const revealed = this.revealedSet.value
-      if (revealed.size) for (const above of ancestors(path)) if (revealed.has(above)) return true
-    }
+    if (
+      !inside(this.freshSet.value) &&
+      (this.submitCountRef.value > 0 || inside(this.revealedSet.value))
+    )
+      return true
     const mode = this.showErrors(path)
     if (mode === 'submit') return false
-    const prefix = `${path}.`
-    const under = (set: ReadonlySet<string>) => {
-      if (set.has(path)) return true
-      for (const key of set) if (key.startsWith(prefix)) return true
-      return false
-    }
+    // The form's own errors aren't shown because some field was left.
+    const under = (set: ReadonlySet<string>) => (path ? covers(set, path) : set.has(path))
     const touched = under(this.touchedSet.value)
     if (mode === 'blur') return touched
     if (mode === 'edited') return touched && under(this.editedSet.value)
@@ -656,9 +644,7 @@ export class FormCore {
 
   /** Any error at `path` or under it, shown or not. */
   hasIssuesUnder(path: string): boolean {
-    const under = within(path)
-    for (const map of this.#maps()) for (const key of map.keys()) if (under(key)) return true
-    return false
+    return this.#maps().some((map) => covers(map, path))
   }
 
   /** The errors to show at `path`: the schema's and the rules' once visible, the server's always. */
@@ -721,9 +707,7 @@ export class FormCore {
 
   /** Whether a rule for `path`, or under it, is waiting or running. */
   pendingAt(path: string): boolean {
-    const under = within(path)
-    for (const key of this.ruleBusy.value) if (under(key.slice(key.indexOf('|') + 1))) return true
-    return false
+    return [...this.ruleBusy.value].map((key) => key.slice(key.indexOf('|') + 1)).some(within(path))
   }
 
   #loadRules(): Promise<RuleEngine> {
@@ -739,20 +723,13 @@ export class FormCore {
   }
 
   setErrors = (input: unknown): void => {
-    const list: RawIssue[] = []
-    if (Array.isArray(input)) {
-      for (const item of input as { path?: string; message: string }[])
-        list.push({ path: item.path ?? '', message: item.message })
-    } else
-      for (const [path, value] of Object.entries(
-        input as Record<string, string | string[] | undefined>,
-      ))
-        for (const message of value === undefined ? [] : Array.isArray(value) ? value : [value])
-          list.push({ path, message })
-    this.serverMap.value = groupIssues(
-      [...[...this.serverMap.value.values()].flat(), ...list],
-      this.serverMap.value,
-    )
+    const list: RawIssue[] = Array.isArray(input)
+      ? input.map((item) => ({ path: item.path ?? '', message: item.message }))
+      : Object.entries(input as Record<string, string | string[] | undefined>).flatMap(
+          ([path, value]) => [value ?? []].flat().map((message) => ({ path, message })),
+        )
+    const map = this.serverMap.value
+    this.serverMap.value = groupIssues([...map.values(), list].flat(), map)
   }
 
   clearErrors = (): void => {
@@ -829,10 +806,9 @@ export class FormCore {
     const outcome = await this.run()
     if (this.#hasRules) await (await this.#loadRules()).settle(path)
     add(this.revealedSet, path ?? '')
-    const under = within(path)
     return (
-      !outcome.issues.some((issue) => under(issue.path)) &&
-      ![...this.ruleIssues.value.keys()].some(under)
+      !outcome.issues.map((issue) => issue.path).some(within(path)) &&
+      !covers(this.ruleIssues.value, path)
     )
   }
 

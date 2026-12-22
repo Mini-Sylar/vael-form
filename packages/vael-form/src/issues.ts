@@ -30,10 +30,11 @@ export function groupIssues(issues: readonly RawIssue[], previous: IssueMap): Is
   return same ? previous : next
 }
 
-/** The lists joined; the one list itself when the others are empty, so a cutoff can see no change. */
+/** The lists joined; the one list itself when the others are missing, so a cutoff can see no change. */
 export function joinIssues(...lists: (readonly RawIssue[] | undefined)[]): readonly RawIssue[] {
-  const filled = lists.filter((list): list is readonly RawIssue[] => !!list?.length)
-  return filled.length > 1 ? filled.flat() : (filled[0] ?? NO_ISSUES)
+  let out: readonly RawIssue[] | undefined
+  for (const list of lists) if (list) out = out ? [...out, ...list] : list
+  return out ?? NO_ISSUES
 }
 
 const NO_ISSUES: readonly RawIssue[] = []
