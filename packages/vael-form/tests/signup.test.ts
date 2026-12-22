@@ -138,7 +138,7 @@ describe('a browser autofilling the fields', () => {
   /** What Chrome sends for a field it fills, in its order, while the field matches :autofill. */
   function autofill(field: HTMLInputElement, value: string) {
     Object.defineProperty(field, 'matches', {
-      value: (selector: string) => selector === ':autofill',
+      value: (selector: string) => selector.includes(':autofill'),
       configurable: true,
     })
     field.dispatchEvent(new FocusEvent('focus'))

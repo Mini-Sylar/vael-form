@@ -1,5 +1,5 @@
 import type { StandardSchemaV1 } from '@standard-schema/spec'
-import type { Message } from './issues'
+import type { Message } from './answers'
 
 // Only the rules and validator chunks use it, so it stays out of the core.
 

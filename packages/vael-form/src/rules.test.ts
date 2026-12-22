@@ -167,6 +167,47 @@ describe('rules', () => {
     expect(calls).toBe(2)
   })
 
+  it('runs a blur rule for a field left while an async schema is still checking it', async () => {
+    let calls = 0
+    const form = make({
+      schema: z.object({
+        username: z.string().refine(async () => (await wait(20), true)),
+      }),
+      defaultValues: { username: 'ada' },
+      rules: { username: { on: 'blur', run: () => (calls++, 'Already taken') } },
+    })
+    void form.valid.value
+    await wait(60)
+    const username = form.field('username')
+    username.value = 'grace'
+    await nextTick()
+    username.touch()
+    await wait(60)
+    expect(calls).toBe(1)
+
+    // Back in the field and typing before the check is done: not left any more.
+    username.value = 'grac'
+    await nextTick()
+    username.touch()
+    username.value = 'gra'
+    await wait(60)
+    expect(calls).toBe(1)
+  })
+
+  it('runs a blur rule for a field left before the rules have loaded', async () => {
+    let calls = 0
+    const form = make({
+      schema,
+      defaultValues: defaults,
+      rules: { username: { on: 'blur', run: () => (calls++, 'Already taken') } },
+    })
+    void form.valid.value
+    form.field('username').value = 'grace'
+    form.field('username').touch()
+    await wait(60)
+    expect(calls).toBe(1)
+  })
+
   it('checks each list item with a * in the path', async () => {
     const seen: string[] = []
     const form = make({

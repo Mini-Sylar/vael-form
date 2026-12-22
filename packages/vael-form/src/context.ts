@@ -2,6 +2,7 @@ import type { StandardSchemaV1 } from '@standard-schema/spec'
 import { inject, toValue } from 'vue'
 import type { MaybeRefOrGetter } from 'vue'
 import { FORM_KEY } from './constants'
+import { named } from './path'
 import type { FieldFor, Form } from './types'
 
 /**
@@ -22,13 +23,7 @@ export function useField<T = unknown>(path: MaybeRefOrGetter<string>): FieldFor<
   const form = useFormContext()
   const current = (): object => (form.field as (path: string) => object)(toValue(path))
   return new Proxy({} as object, {
-    get(_, key) {
-      if (typeof key === 'symbol') return undefined
-      if (key.startsWith('__v_')) return key === '__v_skip' ? true : undefined
-      return Reflect.get(current(), key)
-    },
-    set(_, key, value) {
-      return Reflect.set(current(), key, value)
-    },
+    get: named((key) => Reflect.get(current(), key)),
+    set: (_, key, value) => Reflect.set(current(), key, value),
   }) as FieldFor<T>
 }

@@ -8,7 +8,7 @@ import { gzipSync } from 'node:zlib'
 
 const dir = '.size'
 const budgets = {
-  core: 10016, // 0.0.8: "__proto__" in loaded data stays a key
+  core: 9984, // 0.0.9: a write tells only the fields it is for, so a long list costs a keystroke nothing
   rules: 1536,
   catalog: 1984, // ArkType 3 messages
   validator: 1280,

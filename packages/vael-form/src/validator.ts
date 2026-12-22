@@ -1,8 +1,8 @@
 import type { StandardSchemaV1 } from '@standard-schema/spec'
-import { messagesOf } from './issues'
+import { expand, messagesOf } from './answers'
 import { isSchema, schemaRule } from './schema-rule'
-import type { Message } from './issues'
-import { expand, getIn, toSegments } from './path'
+import type { Message } from './answers'
+import { getIn, toSegments } from './path'
 import type { RuleFn, RuleResult, ValidateMap } from './types'
 
 type Loose = (value: unknown, context: never) => RuleResult | Promise<RuleResult>

@@ -11,33 +11,10 @@ export const DEFAULT_PREFIX = 'formKit'
 /** Marks a schema message as an i18n key (see `msg`). */
 export const MESSAGE_TAG = '$t:'
 
-/** What a Field object answers to; every other key on a group is a child field. */
-export const FIELD_KEY_LIST = [
-  'path',
-  'id',
-  'errorId',
-  'value',
-  'error',
-  'errors',
-  'allErrors',
-  'touched',
-  'dirty',
-  'valid',
-  'pending',
-  'attrs',
-  'validate',
-  'touch',
-  'untouch',
-  'watch',
-  'reset',
-  'items',
-  'push',
-  'insert',
-  'remove',
-  'move',
-  'swap',
-  'replace',
-  'clear',
-] as const
-
-export const FIELD_KEYS: ReadonlySet<string> = new Set(FIELD_KEY_LIST)
+/** What JavaScript asks any object for: never a field of the form. */
+export const NOT_A_KEY: ReadonlySet<string> = new Set([
+  'toString',
+  'valueOf',
+  'toJSON',
+  'constructor',
+])

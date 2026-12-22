@@ -9,6 +9,11 @@ export interface RawIssue {
 
 export type IssueMap = ReadonlyMap<string, readonly RawIssue[]>
 
+/** Where an issue comes from, in the order they show at a field. */
+export const SCHEMA = 0
+export const RULES = 1
+export const SERVER = 2
+
 export const EMPTY_ISSUES: IssueMap = new Map()
 
 /** Groups issues by path, reusing the previous arrays (and map) when nothing changed. */
@@ -30,24 +35,11 @@ export function groupIssues(issues: readonly RawIssue[], previous: IssueMap): Is
   return same ? previous : next
 }
 
-/** The lists joined; the one list itself when the others are empty, so a cutoff can see no change. */
-export function joinIssues(...lists: (readonly RawIssue[] | undefined)[]): readonly RawIssue[] {
-  const filled = lists.filter((list): list is readonly RawIssue[] => !!list?.length)
-  return filled.length > 1 ? filled.flat() : (filled[0] ?? NO_ISSUES)
+/** The lists joined; the one list itself when the others are missing, so a cutoff can see no change. */
+export function joinIssues(lists: (readonly RawIssue[] | undefined)[]): readonly RawIssue[] {
+  let out: readonly RawIssue[] | undefined
+  for (const list of lists) if (list) out = out ? [...out, ...list] : list
+  return out ?? NO_ISSUES
 }
 
 const NO_ISSUES: readonly RawIssue[] = []
-
-/** A rule's error: its text, or a schema's issue kept whole so the app's catalog can name it. */
-export type Message = string | { message: string; source: object; vendor: string }
-
-/** The messages a rule's result stands for: `true`, `false` and nothing are a pass. */
-export function messagesOf(result: unknown): Message[] {
-  const list =
-    typeof result === 'string' ? [result] : Array.isArray(result) ? (result as unknown[]) : []
-  return list.filter(
-    (message): message is Message =>
-      (typeof message === 'string' && message !== '') ||
-      (typeof message === 'object' && message !== null && 'source' in message),
-  )
-}

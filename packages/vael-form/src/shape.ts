@@ -28,6 +28,8 @@ export interface Shape {
   const?: unknown
   /** A branch's discriminators, its `const` properties: read once. */
   consts?: [string, Shape][]
+  /** The properties `withGroups` has to look into, the rest being plain values: read once. */
+  nested?: [string, Shape][]
   /** A union's number, for the cache of each form's active branch. */
   id?: number
   /** Valibot's own schema, whose pipe holds its limits. */
@@ -84,17 +86,18 @@ export function shapeOf(schema: StandardSchemaV1, side = 'input'): Shape | undef
   return standard.vendor === 'valibot' ? fromValibot(schema as Loose) : undefined
 }
 
+const branches = (shape: Shape): Shape[] => [...(shape.anyOf ?? []), ...(shape.oneOf ?? [])]
+
 export const has = (shape: Shape | undefined, type: string): boolean =>
   !!shape &&
-  ([shape.type].flat().includes(type) ||
-    !![...(shape.anyOf ?? []), ...(shape.oneOf ?? [])].some((branch) => has(branch, type)))
+  ([shape.type].flat().includes(type) || !!branches(shape).some((branch) => has(branch, type)))
 
 /** A child's shape: an object's property (in any branch of a union) or a list's item. */
 export function child(shape: Shape | undefined, key: string): Shape | undefined {
   if (!shape) return undefined
   if (isIndex(key) && shape.items) return shape.items
   if (shape.properties?.[key]) return shape.properties[key]
-  for (const branch of [...(shape.anyOf ?? []), ...(shape.oneOf ?? [])]) {
+  for (const branch of branches(shape)) {
     const found = child(branch, key)
     if (found) return found
   }
@@ -129,6 +132,8 @@ export function branchOf(shape: Shape | undefined, value: unknown): Shape | unde
  * `value` itself when nothing is missing.
  */
 export function withGroups(given: Shape | undefined, value: unknown): unknown {
+  // Plain fields only, as most rows are: no group to miss.
+  if (given?.nested?.length === 0) return value
   // Values are never changed in place: a list or a row the edit didn't reach is not read again.
   const done = isPlainObject(value) ? filled.get(value as object) : undefined
   if (done && done[0] === given) return done[1]
@@ -144,7 +149,11 @@ function fill(given: Shape | undefined, value: unknown): unknown {
   if (shape?.type !== 'object' || !shape.properties) return value
   if (value !== undefined && !isPlainObject(value)) return value
   let out = value as Record<string, unknown> | undefined
-  for (const [key, prop] of Object.entries(shape.properties)) {
+  // Read once: a wide form's plain fields would each cost every keystroke.
+  shape.nested ??= Object.entries(shape.properties).filter(
+    ([, prop]) => prop.type === 'object' || prop.items || prop.anyOf || prop.oneOf,
+  )
+  for (const [key, prop] of shape.nested) {
     const current = out?.[key]
     const child = branchOf(prop, current)!
     if (Array.isArray(current)) {
@@ -152,7 +161,8 @@ function fill(given: Shape | undefined, value: unknown): unknown {
       const [list, other] = [child, ...(child.anyOf ?? [])].filter(
         (one) => one.items && !one.prefixItems,
       )
-      if (list && !other) {
+      // Rows of plain fields have none.
+      if (list && !other && list.items!.nested?.length !== 0) {
         let rows = filled.get(current)
         if (rows?.[0] !== list) {
           const made = current.map((row) =>
@@ -167,7 +177,7 @@ function fill(given: Shape | undefined, value: unknown): unknown {
         continue
       }
     }
-    // Only a group can be missing: a wide form doesn't scan `required` for each of its fields.
+    // Only a group can be missing.
     if (child.type !== 'object') continue
     const missing = current === undefined && !!shape.required?.includes(key)
     // A missing group that may be `null` isn't made: it has one error, for the group.

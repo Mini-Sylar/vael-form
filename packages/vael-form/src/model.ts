@@ -1,10 +1,17 @@
 import { toRef } from 'vue'
 import type { Ref } from 'vue'
 import type { FormCore } from './core'
-import { assign, getIn, isIndex, isPlainObject, joinPath, snapshot, toSegments } from './path'
+import {
+  assign,
+  getIn,
+  isIndex,
+  isPlainObject,
+  joinPath,
+  named,
+  snapshot,
+  toSegments,
+} from './path'
 import { isListShape, isObjectShape } from './shape'
-
-const hidden = (key: string) => key.startsWith('__v_')
 
 // Each view's data, read now: any form's view stored in values is stored as a copy of its data.
 const reads = new WeakMap<object, () => unknown>()
@@ -76,19 +83,15 @@ export function createModel(core: FormCore): Record<string, Ref<unknown>> {
     let made = views.get(id)
     if (made) return made
     const segments = toSegments(path)
-    const current = () => getIn(core.values.value, segments)
+    const current = () => core.field(path).value
     const keysOf = (): string[] => {
       const value = current()
-      return Array.isArray(value)
-        ? value.map((_, index) => String(index))
-        : isPlainObject(value)
-          ? Object.keys(value)
-          : []
+      return Array.isArray(value) || isPlainObject(value) ? Object.keys(value) : []
     }
     made = new Proxy(list ? [] : {}, {
       get(target, key) {
         if (typeof key === 'symbol') return Reflect.get(target, key)
-        if (hidden(key)) return key === '__v_skip' ? true : undefined
+        if (key.startsWith('__v_')) return key === '__v_skip' || undefined
         if (list && MUTATOR.test(key)) return (...args: unknown[]) => mutate(path, made!, key, args)
         const value = current()
         if (list && key === 'length') return Array.isArray(value) ? value.length : 0
@@ -130,8 +133,7 @@ export function createModel(core: FormCore): Record<string, Ref<unknown>> {
   const root = view('', false)
   const refs = new Map<string, Ref<unknown>>()
   return new Proxy({} as Record<string, Ref<unknown>>, {
-    get(_, key) {
-      if (typeof key === 'symbol' || hidden(key)) return key === '__v_skip' ? true : undefined
+    get: named((key) => {
       let made = refs.get(key)
       if (!made) {
         made = toRef(root as Record<string, unknown>, key)
@@ -142,6 +144,6 @@ export function createModel(core: FormCore): Record<string, Ref<unknown>> {
         refs.set(key, made)
       }
       return made
-    },
+    }),
   })
 }

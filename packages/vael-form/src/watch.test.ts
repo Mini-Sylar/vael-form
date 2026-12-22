@@ -49,6 +49,31 @@ describe('field.watch', () => {
     expect(state.value).toBeUndefined()
   })
 
+  it.each([undefined, null])(
+    'a debounced burst from %s reports it as the old value',
+    async (start) => {
+      const form = make({
+        schema: z.object({ note: z.string().nullish() }),
+        defaultValues: { note: start },
+      })
+      const note = form.field('note')
+      const seen: unknown[] = []
+      note.watch((change) => seen.push(change), { debounce: 20 })
+      note.value = 'x'
+      await nextTick()
+      note.value = 'xy'
+      await wait(40)
+      expect(seen).toEqual([{ value: 'xy', oldValue: start }])
+
+      // Back where it began: nothing changed.
+      note.value = 'x'
+      await nextTick()
+      note.value = 'xy'
+      await wait(40)
+      expect(seen).toHaveLength(1)
+    },
+  )
+
   it('runs for setValue and for a list changing, once per tick', async () => {
     const form = make({ schema, defaultValues: defaults })
     let plans = 0

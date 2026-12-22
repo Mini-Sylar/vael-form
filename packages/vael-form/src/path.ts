@@ -14,14 +14,36 @@ export function isPlainObject(value: unknown): value is Record<string, unknown> 
   return proto === Object.prototype || proto === null
 }
 
+/** A test for `path` itself or anything under it; `''` is the whole form. */
+export function within(path = ''): (key: string) => boolean {
+  const prefix = `${path}.`
+  return (key) => !path || key === path || key.startsWith(prefix)
+}
+
 /** `'a.b'` -> `['', 'a', 'a.b']`: the path and everything above it. */
 export function ancestors(path: string): string[] {
   const out = ['']
-  if (path === '') return out
-  let at = -1
-  while ((at = path.indexOf('.', at + 1)) !== -1) out.push(path.slice(0, at))
+  if (!path) return out
+  for (let at = 0; (at = path.indexOf('.', at + 1)) > 0;) out.push(path.slice(0, at))
   out.push(path)
   return out
+}
+
+type Keys = ReadonlySet<string> | ReadonlyMap<string, unknown>
+
+const covered = new WeakMap<Keys, ReadonlySet<string> | null>()
+
+/**
+ * Whether `keys`, which never change in place, have `path` or anything under it. The first question
+ * looks through them; a second one, from another field, is worth a set of every path they cover.
+ */
+export function covers(keys: Keys, path = ''): boolean {
+  if (!path || !keys.size || keys.has(path)) return keys.size > 0
+  let paths = covered.get(keys)
+  if (paths) return paths.has(path)
+  const all = [...keys.keys()]
+  covered.set(keys, (paths = paths === null ? new Set(all.flatMap(ancestors)) : null))
+  return paths ? paths.has(path) : all.some(within(path))
 }
 
 /** Sets `key` as the copy's own value: `__proto__` from JSON data stays a key, not a prototype. */
@@ -101,32 +123,15 @@ export function isEqual(a: unknown, b: unknown): boolean {
   return false
 }
 
-/** `members.*.email` against the values: every path it stands for now. */
-export function expand(values: unknown, segments: readonly string[]): string[] {
-  let paths = ['']
-  let nodes: unknown[] = [values]
-  for (const segment of segments) {
-    const nextPaths: string[] = []
-    const nextNodes: unknown[] = []
-    paths.forEach((path, i) => {
-      const node = nodes[i]
-      if (segment === '*') {
-        if (Array.isArray(node))
-          node.forEach((child, index) => {
-            nextPaths.push(joinPath(path, String(index)))
-            nextNodes.push(child)
-          })
-      } else {
-        nextPaths.push(joinPath(path, segment))
-        nextNodes.push(
-          node !== null && typeof node === 'object'
-            ? (node as Record<string, unknown>)[segment]
-            : undefined,
-        )
-      }
-    })
-    paths = nextPaths
-    nodes = nextNodes
-  }
-  return paths
-}
+/**
+ * A proxy's `get` for names only. Vue's flags (`__v_isRef`...) are answered here: it is not a ref,
+ * and must never be made reactive.
+ */
+export const named =
+  <T>(get: (key: string, target: T) => unknown) =>
+  (target: T, key: string | symbol): unknown =>
+    typeof key === 'symbol'
+      ? undefined
+      : key.startsWith('__v_')
+        ? key === '__v_skip' || undefined
+        : get(key, target)

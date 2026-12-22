@@ -2,7 +2,7 @@ import { isPlainObject } from './path'
 
 function append(data: FormData, name: string, value: unknown): void {
   if (value === null || value === undefined) return
-  if (typeof Blob !== 'undefined' && value instanceof Blob) data.append(name, value)
+  if (value instanceof Blob) data.append(name, value)
   else if (value instanceof Date) data.append(name, value.toISOString())
   else if (Array.isArray(value))
     value.forEach((item, index) => append(data, `${name}.${index}`, item))
