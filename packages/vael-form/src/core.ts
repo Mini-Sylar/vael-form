@@ -12,7 +12,7 @@ import {
   watch,
 } from 'vue'
 import type { ComputedRef, ShallowRef } from 'vue'
-import { FieldImpl, createNode } from './field'
+import { FieldImpl } from './field'
 import { humanize, interpolate, parseMessage, translate } from './i18n'
 import { toFormData } from './form-data'
 import { EMPTY_ISSUES, groupIssues, joinIssues } from './issues'
@@ -20,7 +20,6 @@ import type { IssueMap, RawIssue } from './issues'
 import { leaveUnfocused } from './pointer'
 import type { RuleEngine } from './rules'
 import { DEFAULT_PREFIX } from './constants'
-import type { describeIssue } from './standard'
 import {
   ancestors,
   covers,
@@ -36,7 +35,6 @@ import {
 import type { Segments } from './path'
 import { branchOf, child, isObjectShape, shapeAt, shapeOf, withGroups } from './shape'
 import type { Shape } from './shape'
-import type { limitsAt } from './limits'
 import type {
   FieldChange,
   FieldWatchOptions,
@@ -64,14 +62,13 @@ let counter = 0
 const shapes = new WeakMap<object, Shape | null>()
 
 function issuePath(issue: StandardSchemaV1.Issue): string {
-  if (!issue.path?.length) return ''
-  return issue.path.map((part) => String(typeof part === 'object' ? part.key : part)).join('.')
+  return (issue.path ?? [])
+    .map((part) => String(typeof part === 'object' ? part.key : part))
+    .join('.')
 }
 
 const isPromise = (value: unknown): value is PromiseLike<unknown> =>
-  value !== null &&
-  typeof value === 'object' &&
-  typeof (value as PromiseLike<unknown>).then === 'function'
+  typeof (value as PromiseLike<unknown> | undefined)?.then === 'function'
 
 const enabled = (el: HTMLElement) => el.tabIndex >= 0 && !el.matches(':disabled')
 
@@ -105,17 +102,28 @@ function add(set: ShallowRef<ReadonlySet<string>>, path: string): void {
   if (!set.value.has(path)) set.value = new Set(set.value).add(path)
 }
 
-/** The keys of `set` that pass, or `set` itself when all do. */
-function keep(set: ReadonlySet<string>, ok: (key: string) => boolean): ReadonlySet<string> {
-  const next = new Set([...set].filter(ok))
-  return next.size === set.size ? set : next
+/** Leaves out the keys that don't pass; a set that loses none stays the same one. */
+function keep(set: ShallowRef<ReadonlySet<string>>, ok: (key: string) => boolean): void {
+  const next = new Set([...set.value].filter(ok))
+  if (next.size < set.value.size) set.value = next
 }
 
-/** `set` without `path` and what is under it. */
-function drop(set: ReadonlySet<string>, path?: string): ReadonlySet<string> {
+/** Leaves out `path` and what is under it. */
+function drop(set: ShallowRef<ReadonlySet<string>>, path?: string): void {
   const under = within(path)
-  return keep(set, (key) => !under(key))
+  keep(set, (key) => !under(key))
 }
+
+/** A chunk's module for one form: asked for at the first call, and whoever read it updates when it is here. */
+type Chunk<T> = ShallowRef<T | undefined> & { asked?: Promise<unknown> }
+
+function read<T>(chunk: Chunk<T>, load: () => Promise<T>): T | undefined {
+  chunk.asked ??= load().then((module) => (chunk.value = module))
+  return chunk.value
+}
+
+const loadLimits = () => import('./limits')
+const loadReaders = () => import('./standard')
 
 function remapSet(
   set: ReadonlySet<string>,
@@ -171,7 +179,6 @@ export class FormCore {
   #keys = new WeakMap<unknown[], string[]>()
   #keyCount = 0
   #fields = new Map<string, FieldImpl>()
-  #nodes = new Map<string, unknown>()
   #active = false
   #run_ = 0
   #userEdits = 0
@@ -180,10 +187,8 @@ export class FormCore {
   #stopWatching?: () => void
   readonly #hasRules: boolean
   #engine?: RuleEngine
-  #describe?: typeof describeIssue
-  #loadingReaders = false
-  /** Turns true once the catalog readers (a chunk of their own) are loaded: errors read it, so they update. */
-  readonly #readersReady = shallowRef(false)
+  /** The catalog readers, a chunk of their own. */
+  readonly #readers: Chunk<typeof import('./standard')> = shallowRef()
   #loading?: Promise<RuleEngine>
   /** The values the rules last saw, and the fields left since. */
   #synced: unknown
@@ -210,19 +215,15 @@ export class FormCore {
     this.#hasRules = Object.keys(options.rules ?? {}).length > 0
     if (this.#hasRules) void this.#loadRules()
     // The code that maps a schema library's errors to the app's catalog is only for apps with one.
-    if (this.i18n()) this.#loadReaders()
+    if (this.i18n()) read(this.#readers, loadReaders)
     if (getCurrentScope()) onScopeDispose(() => this.#engine?.clear())
 
+    const rerun = () => (this.#active ? this.run() : undefined)
     // Before the render, so a sync schema's errors land in the same pass as the value.
-    watch(this.values, () => (this.#active ? this.run() : undefined), { flush: 'pre' })
+    watch(this.values, rerun, { flush: 'pre' })
     // A schema in a ref is for forms built at runtime: a new one validates the values again.
-    if (isRef(options.schema))
-      watch(options.schema, () => (this.#active ? this.run() : undefined), { flush: 'pre' })
-    watch(
-      () => toValue(this.i18n()?.locale),
-      () => (this.#active ? this.run() : undefined),
-      { flush: 'post' },
-    )
+    if (isRef(options.schema)) watch(options.schema, rerun, { flush: 'pre' })
+    watch(() => toValue(this.i18n()?.locale), rerun, { flush: 'post' })
     const source = options.defaultValues
     if (typeof source === 'function' || (source && typeof source === 'object' && 'value' in source))
       watch(
@@ -263,23 +264,13 @@ export class FormCore {
     return isPlainObject(value) || (value === undefined && isObjectShape(this.shapeAt(segments)))
   }
 
-  #limits?: typeof limitsAt
-  #loadingLimits = false
-  /** Turns true once the limits chunk is here: attrs read it, so they update. */
-  readonly #limitsReady = shallowRef(false)
+  readonly #limits: Chunk<typeof import('./limits')> = shallowRef()
 
   /** The attributes the schema implies for the input at `segments` (`maxlength`, `aria-required`…). */
   schemaAttrs(segments: Segments): Record<string, string | number | boolean> {
     const root = this.shapeAt([])
     if (!root) return {}
-    if (!this.#loadingLimits) {
-      this.#loadingLimits = true
-      void import('./limits').then((module) => {
-        this.#limits = module.limitsAt
-        this.#limitsReady.value = true
-      })
-    }
-    return this.#limitsReady.value ? this.#limits!(root, segments, this, this.#scope) : {}
+    return read(this.#limits, loadLimits)?.limitsAt(root, segments, this, this.#scope) ?? {}
   }
 
   // ---- config
@@ -306,23 +297,12 @@ export class FormCore {
     return humanize(named.slice(named.lastIndexOf('.') + 1))
   }
 
-  #loadReaders(): void {
-    if (this.#loadingReaders) return
-    this.#loadingReaders = true
-    void import('./standard').then((module) => {
-      this.#describe = module.describeIssue
-      this.#readersReady.value = true
-    })
-  }
-
   /** What the app's catalog says for an issue the schema library raised on its own. */
   #fromCatalog(issue: RawIssue): string {
     const i18n = this.i18n()
     if (!i18n || !issue.source) return issue.message
-    this.#loadReaders()
-    // Until the readers are here the library's own text shows; reading this makes it update after.
-    if (!this.#readersReady.value) return issue.message
-    const found = this.#describe!(
+    // Until the readers are here the library's own text shows.
+    const found = read(this.#readers, loadReaders)?.describeIssue(
       issue.vendor,
       issue.source,
       this.#config()?.keyPrefix ?? DEFAULT_PREFIX,
@@ -428,10 +408,17 @@ export class FormCore {
         const list = getIn(this.latest, all.slice(0, i))
         return Array.isArray(list) && +at >= list.length
       })
-    for (const set of this.#marks) set.value = keep(set.value, there)
+    for (const set of this.#marks) keep(set, there)
+    this.#keepServer(there)
+  }
+
+  #keepServer(ok: (key: string) => boolean): void {
     const map = this.serverMap.value
-    const next = new Map([...map].filter(([key]) => there(key)))
-    if (next.size < map.size) this.serverMap.value = next
+    const gone = [...map.keys()].filter((key) => !ok(key))
+    if (!gone.length) return
+    const next = new Map(map)
+    for (const key of gone) next.delete(key)
+    this.serverMap.value = next
   }
 
   read(segments: Segments): unknown {
@@ -550,9 +537,9 @@ export class FormCore {
     // Where each old row went, for the state that follows it.
     const moved: (number | null)[] = array.map(() => null)
     order.forEach((from, to) => from >= 0 && (moved[from] = to))
+    const prefix = `${path}.`
+    const remap = (i: number) => moved[i] ?? null
     if (moved.some((to, from) => to !== from)) {
-      const prefix = `${path}.`
-      const remap = (i: number) => moved[i] ?? null
       for (const set of this.#marks) set.value = remapSet(set.value, prefix, remap)
       if (this.serverMap.value.size) {
         const shifted = new Map<string, readonly RawIssue[]>()
@@ -566,9 +553,9 @@ export class FormCore {
       }
     }
     // A rule's answer follows its row; a failing row is asked again, as its error may be about another.
-    this.#engine?.move(path, (key) => remapKey(key, `${path}.`, (i) => moved[i] ?? null))
+    this.#engine?.move(path, (key) => remapKey(key, prefix, remap))
     if (fresh) {
-      const added = order.flatMap((from, to) => (from < 0 ? `${path}.${to}` : []))
+      const added = order.flatMap((from, to) => (from < 0 ? prefix + to : []))
       this.freshSet.value = new Set([...this.freshSet.value, ...added])
     }
     // The rows' server errors moved with them; a list change clears the list's own and its groups'.
@@ -585,7 +572,7 @@ export class FormCore {
 
   touch = (path: string): void => {
     add(this.touchedSet, path)
-    this.freshSet.value = keep(this.freshSet.value, (key) => !within(key)(path))
+    keep(this.freshSet, (key) => !within(key)(path))
     if (!this.#hasRules) return
     // Left before its value was checked (an async schema, the rules still loading): run after.
     if (this.#synced === this.latest) this.#engine?.blur(path)
@@ -604,16 +591,11 @@ export class FormCore {
   /** Forgets that `path` was touched (and shown); `edits` also forgets that it was changed. */
   untouch(path: string, edits = false): void {
     this.resets++
-    this.touchedSet.value = drop(this.touchedSet.value, path)
-    this.revealedSet.value = drop(this.revealedSet.value, path)
+    drop(this.touchedSet, path)
+    drop(this.revealedSet, path)
     // Held back from a submit or step check already made, so its errors wait until it is left again.
     add(this.freshSet, path)
-    if (edits) this.editedSet.value = drop(this.editedSet.value, path)
-  }
-
-  /** A submit or step check includes the rows under `path` (all of them without one). */
-  #include(path?: string): void {
-    this.freshSet.value = drop(this.freshSet.value, path)
+    if (edits) drop(this.editedSet, path)
   }
 
   /** Whether the schema's issues at `path` are to be shown. Server issues always are. */
@@ -738,14 +720,9 @@ export class FormCore {
 
   /** A change at `path` clears the server's errors there, on the groups above it and (`below`) under it; the form's own stays. */
   #dropServer(path: string, below = true): void {
-    const map = this.serverMap.value
-    if (!map.size) return
-    const prefix = `${path}.`
-    let next: Map<string, readonly RawIssue[]> | undefined
-    for (const key of map.keys())
-      if (key && (path === key || path.startsWith(`${key}.`) || (below && key.startsWith(prefix))))
-        (next ??= new Map(map)).delete(key)
-    if (next) this.serverMap.value = next
+    if (!this.serverMap.value.size) return
+    const under = within(path)
+    this.#keepServer((key) => !key || !(within(key)(path) || (below && under(key))))
   }
 
   // ---- validation
@@ -802,7 +779,8 @@ export class FormCore {
 
   validate = async (path?: string): Promise<boolean> => {
     this.#active = true
-    this.#include(path)
+    // Rows added since the last check are part of this one.
+    drop(this.freshSet, path)
     const outcome = await this.run()
     if (this.#hasRules) await (await this.#loadRules()).settle(path)
     add(this.revealedSet, path ?? '')
@@ -822,17 +800,17 @@ export class FormCore {
     event?.preventDefault?.()
     if (this.submittingRef.value) return false
     const target = event?.currentTarget as ParentNode | null | undefined
-    const host = typeof target?.querySelector === 'function' ? target : undefined
+    const host = target?.querySelector ? (target as HTMLFormElement) : null
     const context: SubmitContext<StandardSchemaV1> = {
       form: this.owner as never,
       event,
-      element: (host as HTMLFormElement | undefined) ?? null,
+      element: host,
       submitter: (event as SubmitEvent | undefined)?.submitter ?? null,
     }
     this.submittingRef.value = true
     try {
       this.submitCountRef.value++
-      this.#include()
+      drop(this.freshSet)
       this.clearErrors()
       this.#active = true
       const outcome = await this.run()
@@ -874,11 +852,5 @@ export class FormCore {
     let field = this.#fields.get(path)
     if (!field) this.#fields.set(path, (field = new FieldImpl(this, path)))
     return field
-  }
-
-  node(path: string): unknown {
-    let node = this.#nodes.get(path)
-    if (!node) this.#nodes.set(path, (node = createNode(this, path)))
-    return node
   }
 }

@@ -1,6 +1,6 @@
 import { NOT_A_KEY } from './constants'
 import type { FormCore } from './core'
-import { joinPath, toSegments } from './path'
+import { joinPath, named, toSegments } from './path'
 
 /**
  * The shape of the form's values with something at each field: a group is a nested tree, anything
@@ -15,13 +15,12 @@ export function createTree(core: FormCore, leaf: (path: string) => unknown): obj
       made = new Proxy(
         {},
         {
-          get(_, key) {
-            if (typeof key === 'symbol' || NOT_A_KEY.has(key)) return undefined
-            if (key.startsWith('__v_')) return key === '__v_skip' ? true : undefined
+          get: named((key) => {
+            if (NOT_A_KEY.has(key)) return undefined
             const child = joinPath(path, key)
             const segments = toSegments(child)
             return core.groupAt(segments, core.read(segments)) ? node(child) : leaf(child)
-          },
+          }),
         },
       )
       nodes.set(path, made)

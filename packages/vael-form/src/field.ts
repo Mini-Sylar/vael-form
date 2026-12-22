@@ -2,8 +2,8 @@ import { computed } from 'vue'
 import type { ComputedRef } from 'vue'
 import type { FormCore } from './core'
 import type { RawIssue } from './issues'
-import { FIELD_KEYS, NOT_A_KEY } from './constants'
-import { joinPath, snapshot, toSegments } from './path'
+import { NOT_A_KEY } from './constants'
+import { named, snapshot, toSegments } from './path'
 import { isAutofilled } from './autofill'
 import { afterPointer, holdsFocus, trackPointer } from './pointer'
 import type { Segments } from './path'
@@ -28,14 +28,11 @@ const METHODS = {
   },
   push: ({ core, path }, value) => core.arrayOp(path, (rows) => [...rows, -1], [value]),
   insert: ({ core, path }, index, value) =>
-    core.arrayOp(path, (rows) => rows.toSpliced(Math.max(0, Math.min(index, rows.length)), 0, -1), [
-      value,
-    ]),
+    core.arrayOp(path, (rows) => rows.toSpliced(Math.max(0, index), 0, -1), [value]),
   remove: ({ core, path }, index) => core.arrayOp(path, (rows) => rows.filter((i) => i !== index)),
   move: ({ core, path }, from, to) =>
     core.arrayOp(path, (rows) => {
-      if (from in rows)
-        rows.splice(Math.max(0, Math.min(to, rows.length - 1)), 0, ...rows.splice(from, 1))
+      if (from in rows) rows.splice(Math.max(0, to), 0, ...rows.splice(from, 1))
       return rows
     }),
   swap: ({ core, path }, a, b) =>
@@ -57,7 +54,8 @@ export class FieldImpl {
   readonly path: string
   readonly segments: Segments
 
-  readonly #methods: Record<string, Method> = {}
+  #methods?: Record<string, Method>
+  #children?: Map<string, unknown>
   #valueRef?: ComputedRef<unknown>
   #touchedRef?: ComputedRef<boolean>
   #dirtyRef?: ComputedRef<boolean>
@@ -76,9 +74,43 @@ export class FieldImpl {
     return true
   }
 
+  /** What `form.field('a').b` is: kept here, so finding it again takes no path. */
+  #child(key: string): unknown {
+    const children = (this.#children ??= new Map())
+    let child = children.get(key)
+    if (!child)
+      children.set(
+        key,
+        (child = new Proxy(this.core.field(`${this.path}.${key}`), FieldImpl.#node)),
+      )
+    return child
+  }
+
+  /**
+   * Behind each `item.field.a`: a Field for a value, children for a group. What a key means is
+   * decided by the value at that moment (a group never answers to `value`), so a schema can have a
+   * field called `value` or `id`. One for every field, as a long list has thousands.
+   */
+  static readonly #node: ProxyHandler<FieldImpl> = {
+    get: named((key, field: FieldImpl) =>
+      field.#answers(key)
+        ? Reflect.get(field, key, field)
+        : NOT_A_KEY.has(key)
+          ? undefined
+          : field.#child(key),
+    ),
+    set: (field, key, value) =>
+      key === 'value' && field.#answers(key) && Reflect.set(field, key, value),
+    has: (_, key) => typeof key === 'string' && !key.startsWith('__v_'),
+  }
+
+  #answers(key: string): boolean {
+    return FIELD_KEYS.has(key) && !this.core.isGroup(this.segments)
+  }
+
   /** A method that keeps its field when destructured, and stays the same function. */
   #method(name: keyof typeof METHODS): Method {
-    return (this.#methods[name] ??= (METHODS[name] as Method).bind(null, this))
+    return ((this.#methods ??= {})[name] ??= (METHODS[name] as Method).bind(null, this))
   }
 
   get touch(): Method {
@@ -160,7 +192,7 @@ export class FieldImpl {
   }
 
   #makeItems(): ComputedRef<readonly ArrayItem<unknown>[]> {
-    const { core, path, segments } = this
+    const { core, segments } = this
     let items: readonly ArrayItem<unknown>[] = NO_ITEMS
     return computed(() => {
       const array = core.read(segments)
@@ -171,7 +203,7 @@ export class FieldImpl {
       return (items = keys.map((key, index) => ({
         key,
         index,
-        field: core.node(`${path}.${index}`) as never,
+        field: this.#child(`${index}`) as never,
       })))
     })
   }
@@ -224,31 +256,7 @@ export class FieldImpl {
   }
 }
 
-/**
- * The object behind `form.fields.a.b`: a Field for a value, children for a group. What a key
- * means is decided by the value at that moment (a group never answers to `value`), so a schema
- * can have a field called `value` or `id`.
- */
-export function createNode(core: FormCore, path: string): unknown {
-  const field = path === '' ? undefined : core.field(path)
-  const segments = field?.segments ?? []
-  const isField = (key: string) =>
-    field !== undefined && FIELD_KEYS.has(key) && !core.isGroup(segments)
-
-  return new Proxy(field ?? {}, {
-    get(target, key) {
-      if (typeof key === 'symbol') return undefined
-      // Vue's flags (`__v_isRef`...): this is not a ref, and must never be made reactive.
-      if (key.startsWith('__v_')) return key === '__v_skip' ? true : undefined
-      if (isField(key)) return Reflect.get(target, key, target)
-      if (NOT_A_KEY.has(key)) return undefined
-      return core.node(joinPath(path, key))
-    },
-    set(target, key, value) {
-      if (key !== 'value' || !isField(key)) return false
-      ;(target as FieldImpl).value = value
-      return true
-    },
-    has: (_, key) => typeof key === 'string' && !key.startsWith('__v_'),
-  })
-}
+/** What a Field answers to, `path` in the place of `constructor`: every other key is a child. */
+const FIELD_KEYS: ReadonlySet<string> = /* @__PURE__ */ new Set(
+  /* @__PURE__ */ Object.getOwnPropertyNames(FieldImpl.prototype).with(0, 'path'),
+)

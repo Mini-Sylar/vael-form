@@ -82,25 +82,27 @@ export function useForm(
     clearErrors: core.clearErrors,
   } as unknown as Form<StandardSchemaV1>
   // Each is made on first use: a form that doesn't read one never pays for it.
-  const parts: Record<string, () => object> = {
+  const views: Record<string, () => object> = {
     model: () => createModel(core),
     errors: () => createTree(core, (path) => core.field(path).error),
     attrs: () => createTree(core, (path) => core.field(path).attrs),
-    values: () => computed(() => core.values.value),
-    errorList: () => computed(() => core.errors(true)),
-    allErrors: () => computed(() => core.errors(false)),
-    valid: () => computed(() => core.valid),
-    dirty: () => computed(() => core.dirty),
-    touched: () => computed(() => core.touchedSet.value.size > 0),
-    pending: () => computed(() => core.pending),
-    submitting: () => computed(() => core.submittingRef.value),
-    submitCount: () => computed(() => core.submitCountRef.value),
+  }
+  const state: Record<string, () => unknown> = {
+    values: () => core.values.value,
+    errorList: () => core.errors(true),
+    allErrors: () => core.errors(false),
+    valid: () => core.valid,
+    dirty: () => core.dirty,
+    touched: () => core.touchedSet.value.size > 0,
+    pending: () => core.pending,
+    submitting: () => core.submittingRef.value,
+    submitCount: () => core.submitCountRef.value,
   }
   const made: Record<string, object> = {}
-  for (const key in parts)
+  for (const key in { ...views, ...state })
     Object.defineProperty(form, key, {
       enumerable: true,
-      get: () => (made[key] ??= parts[key]!()),
+      get: () => (made[key] ??= views[key]?.() ?? computed(state[key]!)),
     })
   core.owner = form
 

@@ -8,7 +8,7 @@ import { gzipSync } from 'node:zlib'
 
 const dir = '.size'
 const budgets = {
-  core: 10176, // 0.0.9: a field is left by a tap, and by a click that gives no focus (Safari)
+  core: 9984, // 0.0.9: one copy of what the proxies, chunks and server errors each repeated
   rules: 1536,
   catalog: 1984, // ArkType 3 messages
   validator: 1280,

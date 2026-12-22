@@ -127,8 +127,34 @@ it('a click on a button that takes no focus lands, and the field it left shows i
   expect(document.activeElement).toBe(mounted.host.querySelector('[aria-invalid="true"]'))
 })
 
-describe.runIf(server.browser === 'chromium')('a tap on a phone', () => {
-  it('still submits when leaving the field moves the button', async () => {
+describe('a tap on a phone', () => {
+  it('shows the error of the field it left only once its click has landed', async () => {
+    const handleInvalid = vi.fn()
+    mounted = mount(Signup, { schema: zodSignup, handleInvalid })
+    await flush()
+    input('email').focus()
+    await type(input('email'), 'nope')
+    const submit = $<HTMLButtonElement>(mounted.host, 'submit')!
+    const at = { bubbles: true, composed: true, cancelable: true }
+    // A phone's order: the finger is up before the mouse events made from it, which move focus.
+    submit.dispatchEvent(new PointerEvent('pointerdown', at))
+    submit.dispatchEvent(new PointerEvent('pointerup', at))
+    await settle()
+    submit.dispatchEvent(new MouseEvent('mousedown', at))
+    submit.focus()
+    await flush()
+    expect(shown('email-error')).toBeUndefined()
+
+    submit.dispatchEvent(new MouseEvent('mouseup', at))
+    submit.click()
+    await settle()
+    expect(handleInvalid).toHaveBeenCalledTimes(1)
+    expect(shown('email-error')).toBe('Invalid email')
+  })
+})
+
+describe.runIf(server.browser === 'chromium')('a real tap', () => {
+  it('still submits when leaving the field moves the button', async ({ skip }) => {
     const handleInvalid = vi.fn()
     mounted = mount(Signup, { schema: zodSignup, handleInvalid })
     await flush()
@@ -149,6 +175,9 @@ describe.runIf(server.browser === 'chromium')('a tap on a phone', () => {
     // Playwright's session has `send`; vitest's type for it is empty.
     const session = cdp() as unknown as { send: (name: string, options: object) => Promise<void> }
     await session.send('Input.synthesizeTapGesture', { x, y, gestureSourceType: 'touch' })
+    // Some headless builds make no mouse events from it: focus never moves, so nothing is tested.
+    const pressed = () => expect(log.join(' ')).toContain('mousedown')
+    await vi.waitFor(pressed).catch(() => skip('the browser made no click from the tap'))
     await settle()
     expect(handleInvalid, log.join(' ')).toHaveBeenCalledTimes(1)
   })

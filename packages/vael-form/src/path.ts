@@ -153,3 +153,16 @@ export function expand(values: unknown, segments: readonly string[]): string[] {
   }
   return paths
 }
+
+/**
+ * A proxy's `get` for names only. Vue's flags (`__v_isRef`...) are answered here: it is not a ref,
+ * and must never be made reactive.
+ */
+export const named =
+  <T>(get: (key: string, target: T) => unknown) =>
+  (target: T, key: string | symbol): unknown =>
+    typeof key === 'symbol'
+      ? undefined
+      : key.startsWith('__v_')
+        ? key === '__v_skip' || undefined
+        : get(key, target)

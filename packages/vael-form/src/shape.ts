@@ -86,17 +86,18 @@ export function shapeOf(schema: StandardSchemaV1, side = 'input'): Shape | undef
   return standard.vendor === 'valibot' ? fromValibot(schema as Loose) : undefined
 }
 
+const branches = (shape: Shape): Shape[] => [...(shape.anyOf ?? []), ...(shape.oneOf ?? [])]
+
 export const has = (shape: Shape | undefined, type: string): boolean =>
   !!shape &&
-  ([shape.type].flat().includes(type) ||
-    !![...(shape.anyOf ?? []), ...(shape.oneOf ?? [])].some((branch) => has(branch, type)))
+  ([shape.type].flat().includes(type) || !!branches(shape).some((branch) => has(branch, type)))
 
 /** A child's shape: an object's property (in any branch of a union) or a list's item. */
 export function child(shape: Shape | undefined, key: string): Shape | undefined {
   if (!shape) return undefined
   if (isIndex(key) && shape.items) return shape.items
   if (shape.properties?.[key]) return shape.properties[key]
-  for (const branch of [...(shape.anyOf ?? []), ...(shape.oneOf ?? [])]) {
+  for (const branch of branches(shape)) {
     const found = child(branch, key)
     if (found) return found
   }

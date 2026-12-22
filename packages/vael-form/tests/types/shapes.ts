@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { useForm } from '../../src'
 import type { StandardSchemaV1 } from '@standard-schema/spec'
 import type { ArrayField, Field, FieldTree, FormModel, ModelRef, Path, PathValue } from '../../src'
-import { FIELD_KEY_LIST } from '../../src/constants'
+import type { FieldImpl } from '../../src/field'
 import type { Equal, Expect } from './utils'
 
 type In<S extends z.ZodType> = z.input<S>
@@ -202,7 +202,11 @@ useForm({ schema: nested, showErrors: { grid: 'change' } })
 useForm({ schema: {} as StandardSchemaV1, showErrors: { anything: 'input' } })
 
 // 18 the keys a field answers to are exactly the keys of `ArrayField`, so a rename can't leave one behind
-export type c18 = [Expect<Equal<(typeof FIELD_KEY_LIST)[number], keyof ArrayField<unknown>>>]
+export type c18 = [
+  Expect<
+    Equal<Exclude<keyof FieldImpl, 'core' | 'segments' | '__v_skip'>, keyof ArrayField<unknown>>
+  >,
+]
 
 // 19 validate rules, without a schema library: typed paths, typed values, typed by defaultValues
 const plain = useForm({

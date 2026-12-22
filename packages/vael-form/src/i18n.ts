@@ -30,13 +30,12 @@ export function parseMessage(message: string): Tagged | undefined {
   // The values start at ` {"`; a space alone may be the key's own ("Email is required").
   const space = rest.indexOf(' {"')
   const keys = (space === -1 ? rest : rest.slice(0, space)).split(KEY_SEPARATOR)
-  if (space === -1) return { keys }
-  try {
-    const { p, d } = JSON.parse(rest.slice(space + 1)) as { p?: MessageParams; d?: string }
-    return { keys, params: p, fallback: d }
-  } catch {
-    return { keys }
-  }
+  if (space !== -1)
+    try {
+      const { p, d } = JSON.parse(rest.slice(space + 1)) as { p?: MessageParams; d?: string }
+      return { keys, params: p, fallback: d }
+    } catch {}
+  return { keys }
 }
 
 const KEY_SEPARATOR = '|'
