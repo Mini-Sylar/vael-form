@@ -40,6 +40,8 @@ jobs:
       contents: write
       pull-requests: write
       id-token: write
+      # To start CI on the version PR.
+      actions: write
     env:
       HUSKY: 0
     steps:
@@ -59,8 +61,16 @@ jobs:
       - run: pnpm install
 
       # Opens a "Version packages" PR from the changesets; merging it publishes to npm.
-      - uses: changesets/action@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2
+      - id: changesets
+        uses: changesets/action@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2
         with:
           publish-script: pnpm release
           version-script: pnpm version-packages
           github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      # GitHub holds a run on a PR its own bot opened until someone approves it, so the required checks
+      # never reported. One started here isn't held, and reports on the same commit.
+      - if: steps.changesets.outputs.pr-number
+        run: gh workflow run ci.yml --repo "$GITHUB_REPOSITORY" --ref changeset-release/main
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
