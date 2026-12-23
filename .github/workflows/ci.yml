@@ -5,6 +5,8 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  # The release workflow starts it on the "Version Packages" branch.
+  workflow_dispatch:
 
 # A newer push to the same branch or PR stops the run it replaces.
 concurrency:
