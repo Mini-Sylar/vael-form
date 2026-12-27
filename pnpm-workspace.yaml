@@ -7,25 +7,25 @@ catalogs:
     '@nuxt/kit': ^4.7.1
     '@nuxt/schema': ^4.7.1
     '@arethetypeswrong/core': ^0.18.5
-    '@vitejs/plugin-vue': ^6.1.1
+    '@vitejs/plugin-vue': ^6.1.2
     '@vitest/browser-playwright': ^5.1.2
-    playwright: ^1.66.0
+    playwright: ^1.66.1
     publint: ^0.3.25
-    tsdown: ^0.23.10
+    tsdown: ^0.23.13
     typescript: ^6.0.3
-    vite: ^8.4.2
+    vite: ^8.4.6
     vitest: ^5.1.2
     vitest-browser-vue: ^3.1.0
     # 3.3.13 breaks template type-checks.
-    vue-tsc: 3.4.1
+    vue-tsc: 3.4.5
   frontend:
-    pinia: ^4.1.0
+    pinia: ^4.1.1
     vue: 3.6.0-rc.19
-    vue-i18n: ^11.4.29
+    vue-i18n: ^11.6.0
   schemas:
     '@standard-schema/spec': ^1.1.0
-    arktype: ^3.0.6
-    effect: ^4.2.1
+    arktype: ^3.0.11
+    effect: ^4.2.2
     joi: ^18.3.2
     valibot: ^1.6.0
     yup: ^1.7.1
@@ -39,6 +39,7 @@ overrides:
   'glob@>=9.0.0 <14.0.7': ^14.0.7
   'minimatch@>=7.0.0 <11.0.10': ^11.0.10
   'cross-spawn@>=7.0.0 <7.1.2': ^7.1.2
+  'semver@>=7.0.0 <7.8.6': ^7.8.6
   vue: 3.6.0-rc.19
   '@vue/compiler-core': 3.6.0-rc.19
   '@vue/compiler-dom': 3.6.0-rc.19
@@ -68,4 +69,3 @@ minimumReleaseAgeExclude:
   - '@vue/runtime-vapor@3.6.0-rc.19'
   - '@vue/server-renderer@3.6.0-rc.19'
   - '@vue/shared@3.6.0-rc.19'
-  - vael-ui@0.5.8
