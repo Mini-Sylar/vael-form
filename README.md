@@ -1,6 +1,6 @@
 # vael-form
 
-Vue-first forms on [Standard Schema](https://standardschema.dev): Zod, Valibot, ArkType, Yup, Joi, Effect... No components, and no dependency on vael-ui: it works with plain inputs and with any component library. Works in VDOM and Vapor. About 10 KB gzipped, plus small chunks that load only when a form needs them (`rules`, the i18n catalog, the schema's limits).
+Vue-first forms on [Standard Schema](https://standardschema.dev): Zod, Valibot, ArkType, Yup, Joi, Effect... No components, and no dependency on vael-ui: it works with plain inputs and with any component library. Works in VDOM and Vapor. About 11 KB gzipped, plus small chunks that load only when a form needs them (`rules`, the i18n catalog, plain `validate` rules).
 
 ```vue
 <script setup lang="ts">
@@ -178,7 +178,7 @@ A group of checkboxes or radios has one `id` and one error, so `attrs.x` goes on
 
 ### Limits from the schema
 
-`attrs` also carries what the schema says about the input: `minlength` and `maxlength` for text, `min`, `max` and `step` for numbers, and `aria-required` for a value that can't be left empty (a required string with a minimum, or a format or pattern that turns `''` away (an email or a URL; not Zod's `hex` or `base64`, which take `''`), a required number; not a boolean, nor a plain string, which may be `''`, nor a value that takes `null`). A bound that is only the safe-integer range, as Zod's `.int()` adds, isn't put on the input, and an integer's `.positive()` or `.lt(10)` becomes `min="1"` or `max="9"`. A `maxlength` stops the typing at the limit, so that error rarely needs showing. It works with Zod 4, Valibot and ArkType (not Zod Mini or Zod 3, which can't describe their schemas), and its code is a small chunk loaded when attrs are first read.
+`attrs` also carries what the schema says about the input: `minlength` and `maxlength` for text, `min`, `max` and `step` for numbers, and `aria-required` for a value that can't be left empty (a required string with a minimum, or a format or pattern that turns `''` away (an email or a URL; not Zod's `hex` or `base64`, which take `''`), a required number; not a boolean, nor a plain string, which may be `''`, nor a value that takes `null`). A bound that is only the safe-integer range, as Zod's `.int()` adds, isn't put on the input, and an integer's `.positive()` or `.lt(10)` becomes `min="1"` or `max="9"`. A `maxlength` stops the typing at the limit, so that error rarely needs showing. It works with Zod 4, Valibot and ArkType (not Zod Mini or Zod 3, which can't describe their schemas), and the server's HTML has them too.
 
 ## Component libraries
 

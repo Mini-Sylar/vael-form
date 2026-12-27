@@ -5,6 +5,8 @@ import type { Segments } from './path'
 /** What a schema says about a value, in JSON Schema's words: enough to know a group and its limits. */
 type Loose = Record<string, any>
 
+export type Attrs = Readonly<Record<string, string | number | boolean>>
+
 export interface Shape {
   type?: string | string[]
   properties?: Record<string, Shape>
@@ -95,7 +97,7 @@ export const has = (shape: Shape | undefined, type: string): boolean =>
 /** A child's shape: an object's property (in any branch of a union) or a list's item. */
 export function child(shape: Shape | undefined, key: string): Shape | undefined {
   if (!shape) return undefined
-  if (isIndex(key) && shape.items) return shape.items
+  if (shape.items && isIndex(key)) return shape.items
   if (shape.properties?.[key]) return shape.properties[key]
   for (const branch of branches(shape)) {
     const found = child(branch, key)

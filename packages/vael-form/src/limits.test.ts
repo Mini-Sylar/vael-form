@@ -29,7 +29,6 @@ const flush = async () => {
 }
 
 it('stops a union’s branch watcher with the form, not with the field that read it first', async () => {
-  await import('./limits')
   const forms = Array.from({ length: 100 }, () => {
     const scope = effectScope()
     const form = scope.run(() =>
@@ -55,7 +54,6 @@ it('stops a union’s branch watcher with the form, not with the field that read
 })
 
 it('reads no list row’s branch again on a keystroke elsewhere in the form', async () => {
-  await import('./limits')
   const rows = z.object({ name: z.string(), pays: z.array(schema.shape.pay) })
   const scope = effectScope()
   const form = scope.run(() =>
@@ -82,7 +80,6 @@ it('reads no list row’s branch again on a keystroke elsewhere in the form', as
 })
 
 it('drops the branch watches of a schema the form no longer uses', async () => {
-  await import('./limits')
   const make = () =>
     z.object({
       pay: z.discriminatedUnion('type', [

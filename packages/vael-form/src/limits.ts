@@ -4,9 +4,7 @@ import { getIn, isIndex } from './path'
 import type { Segments } from './path'
 import type { StandardSchemaV1 } from '@standard-schema/spec'
 import { branchOf, child, has, shapeOf } from './shape'
-import type { Shape } from './shape'
-
-// Its own chunk: the limits only matter once an input's attrs are read.
+import type { Attrs, Shape } from './shape'
 
 const VALIBOT_LIMITS: Record<string, keyof Shape> = {
   min_length: 'minLength',
@@ -110,22 +108,19 @@ const picker =
   }
 
 /** The shapes the parent of the last key may have: a union's active branch (by its discriminators), else each branch. */
-function parents(
-  shape: Shape | undefined,
-  segments: Segments,
-  pick: Pick,
-  at: Segments = [],
-): Shape[] {
-  const branches = shape?.anyOf ?? shape?.oneOf
-  if (branches) {
-    const active = pick(shape!, at)
-    return (active === shape ? branches : [active!]).flatMap((one) =>
-      parents(one, segments, pick, at),
-    )
+function parents(shape: Shape | undefined, segments: Segments, pick: Pick, at = 0): Shape[] {
+  while (shape) {
+    const branches = shape.anyOf ?? shape.oneOf
+    if (branches) {
+      const active = pick(shape, segments.slice(0, at))
+      return (active === shape ? branches : [active!]).flatMap((one) =>
+        parents(one, segments, pick, at),
+      )
+    }
+    if (at >= segments.length - 1) return [shape]
+    shape = child(shape, segments[at++]!)
   }
-  if (!shape || segments.length < 2) return shape ? [shape] : []
-  const [key, ...rest] = segments
-  return parents(child(shape, key!), rest, pick, [...at, key!])
+  return []
 }
 
 /** Whether a value that may be `null` comes out of the schema as something else, so empty still fails. */
@@ -163,16 +158,20 @@ function notBlank(shape: Shape): boolean {
   return !!shape.format
 }
 
+/** What was made from each shape: every row of a list has the same. Not kept on the shape, where Zod's `.meta()` writes. */
+const madeFor = new WeakMap<Shape, { nulls: boolean; optional?: Attrs; required?: Attrs }>()
+
 /** The attributes a schema implies for an input: limits, and `aria-required` for a value that can't be left empty. */
-function attrsFor(
-  given: Shape | undefined,
-  required: boolean,
-  outs: () => (Shape | undefined)[],
-): Record<string, string | number | boolean> {
-  const attrs: Record<string, string | number | boolean> = {}
-  if (!given) return attrs
+function attrsFor(given: Shape, required: boolean, outs: () => (Shape | undefined)[]): Attrs {
   // A value that takes `null` takes "empty", unless the schema turns `null` away after all.
-  if ((has(given, 'null') || given.nullable) && !nullRuledOut(given, outs)) required = false
+  let made = madeFor.get(given)
+  if (!made) madeFor.set(given, (made = { nulls: has(given, 'null') || !!given.nullable }))
+  if (made.nulls && !nullRuledOut(given, outs)) required = false
+  return (made[required ? 'required' : 'optional'] ??= makeAttrs(given, required))
+}
+
+function makeAttrs(given: Shape, required: boolean): Attrs {
+  const attrs: Record<string, string | number | boolean> = {}
   const shape = withPipe(withoutNull(given))
   const text = has(shape, 'string')
   // A string may be '' unless its minimum, format or pattern says no; a boolean is never "missing"; a list needs an item.
@@ -206,7 +205,7 @@ export function limitsAt(
   segments: Segments,
   form: FormValues,
   scope?: EffectScope,
-): Record<string, string | number | boolean> {
+): Attrs {
   const key = segments[segments.length - 1]
   if (key === undefined) return {}
   const { schema } = form
@@ -220,7 +219,8 @@ export function limitsAt(
     const given = child(parent, key)
     return given ? [attrsFor(given, isIndex(key) || !!parent.required?.includes(key), outs)] : []
   })
-  const attrs = { ...all[0] }
-  if (!all.every((one) => one['aria-required'])) delete attrs['aria-required']
-  return attrs
+  const [first = {}] = all
+  if (all.every((one) => one['aria-required']) || !first['aria-required']) return first
+  const { 'aria-required': _, ...rest } = first
+  return rest
 }
