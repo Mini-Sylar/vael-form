@@ -223,11 +223,16 @@ export interface Field<T = unknown> {
   /** Spread on the input (or a group's `<fieldset>`): `id`, `name`, `aria-invalid`, `aria-describedby` and `onFocusout`. */
   readonly attrs: FieldAttrs
   /** Validates the form, shows this field's errors, and says whether it's valid. */
-  validate(): Promise<boolean>
+  validate(options?: ValidateOptions): Promise<boolean>
   touch(): void
   /** Forgets that the field was touched, and hides its errors until it is left again, after a submit too. */
   untouch(): void
   reset(value?: T): void
+}
+
+export interface ValidateOptions {
+  /** Focuses the first invalid field under the path when it isn't valid, as a submit does: for a step's Next button. */
+  focus?: boolean
 }
 
 export interface ArrayItem<T> {
@@ -394,7 +399,7 @@ interface FormShape<S extends StandardSchemaV1> {
   readonly submitting: Readonly<Ref<boolean>>
   readonly submitCount: Readonly<Ref<number>>
   /** Validates, shows the errors under `path` (or all), and says whether they are valid. */
-  validate(path?: Path<InferInput<S>>): Promise<boolean>
+  validate(path?: Path<InferInput<S>>, options?: ValidateOptions): Promise<boolean>
   /**
    * The handler for `<form @submit>`. It prevents the default and validates; when valid it calls
    * `onSubmit` with the schema's output, otherwise it focuses the first invalid field (a group's checked radio or first control) and calls
@@ -410,7 +415,7 @@ interface FormShape<S extends StandardSchemaV1> {
   ): (event?: Event) => Promise<boolean>
   /** Back to the default values (or `values`, which become the new defaults), with nothing touched. */
   reset(values?: DeepPartial<InferInput<S>>): void
-  /** Errors from outside the schema, like a server's. A change clears those at its path and on the groups above it; the form's own wait for the next submit. */
+  /** Errors from outside the schema, like a server's. Set while `onSubmit` runs, they focus the first field they are on. A change clears those at its path and on the groups above it; the form's own wait for the next submit. */
   setErrors(errors: ServerErrors<InferInput<S>>): void
   clearErrors(): void
 }

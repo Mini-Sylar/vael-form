@@ -4,6 +4,9 @@ import { mount } from './utils/mount'
 import type { Mounted } from './utils/mount'
 import Choices from './fixtures/Choices.vue'
 import Options from './fixtures/Options.vue'
+import Signup from './fixtures/Signup.vue'
+import Steps from './fixtures/Steps.vue'
+import { zodSignup } from './schemas'
 
 let mounted: Mounted | undefined
 afterEach(() => mounted?.unmount())
@@ -72,5 +75,117 @@ describe("a failed submit whose first invalid field is a list's own error", () =
     await flush()
     expect(document.activeElement).toBe(at('option-0'))
     expect(at('options')!.hasAttribute('tabindex')).toBe(false)
+  })
+})
+
+describe('a failed step', () => {
+  it('focuses the first invalid field of that step, not an earlier one', async () => {
+    mounted = mount(Steps)
+    at('back')!.focus()
+    at('next')!.click()
+    await flush()
+    await flush()
+    expect(at('email')!.getAttribute('aria-invalid')).toBe('true')
+    expect(document.activeElement).toBe(at('name'))
+  })
+
+  it('works from one field too', async () => {
+    let form: { field: (path: string) => { validate: (o?: object) => Promise<boolean> } }
+    mounted = mount(Signup, { schema: zodSignup, ready: (made: never) => (form = made) })
+    expect(await form!.field('password').validate({ focus: true })).toBe(false)
+    expect(document.activeElement).toBe(at('password'))
+  })
+
+  it('leaves focus alone without the option, or when the step is valid', async () => {
+    let form: { validate: (path?: string, o?: object) => Promise<boolean> }
+    mounted = mount(Signup, {
+      schema: zodSignup,
+      defaultValues: { email: 'me@example.com', password: 'x' },
+      ready: (made: never) => (form = made),
+    })
+    at('submit')!.focus()
+    expect(await form!.validate()).toBe(false)
+    expect(await form!.validate('email', { focus: true })).toBe(true)
+    await flush()
+    expect(document.activeElement).toBe(at('submit'))
+  })
+})
+
+describe("a server's errors set in onSubmit", () => {
+  type Made = { setErrors: (errors: object) => void }
+
+  /** A valid form whose server answers when `answer` is called. */
+  function sent(then?: () => void) {
+    let form: Made
+    let answer!: () => void
+    mounted = mount(Signup, {
+      schema: zodSignup,
+      defaultValues: { email: 'me@example.com', password: 'long enough' },
+      ready: (made: never) => (form = made),
+      handle: async () => {
+        await new Promise<void>((resolve) => (answer = resolve))
+        form.setErrors({ password: 'Seen in a leak', email: 'Already taken' })
+        then?.()
+      },
+    })
+    return () => answer()
+  }
+
+  async function press() {
+    at('submit')!.focus()
+    at('submit')!.click()
+    await flush()
+    await flush()
+  }
+
+  it('focuses the first field they are on', async () => {
+    const answer = sent()
+    await press()
+    answer()
+    await flush()
+    await flush()
+    expect(at('email-error')!.textContent!.trim()).toBe('Already taken')
+    expect(document.activeElement).toBe(at('email'))
+  })
+
+  it('does so when the button was disabled meanwhile and lost focus', async () => {
+    const answer = sent()
+    await press()
+    at('submit')!.blur()
+    answer()
+    await flush()
+    await flush()
+    expect(document.activeElement).toBe(at('email'))
+  })
+
+  it('does so when the handler throws after setting them', async () => {
+    const answer = sent(() => {
+      throw new Error('refused')
+    })
+    const caught = new Promise<PromiseRejectionEvent>((resolve) =>
+      window.addEventListener(
+        'unhandledrejection',
+        (event) => {
+          event.preventDefault()
+          event.stopImmediatePropagation()
+          resolve(event)
+        },
+        { once: true, capture: true },
+      ),
+    )
+    await press()
+    answer()
+    await caught
+    expect(document.activeElement).toBe(at('email'))
+  })
+
+  it("doesn't pull the user back from a field they moved to", async () => {
+    const answer = sent()
+    await press()
+    at('password')!.focus()
+    answer()
+    await flush()
+    await flush()
+    expect(document.activeElement).toBe(at('password'))
   })
 })

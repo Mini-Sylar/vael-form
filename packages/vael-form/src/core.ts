@@ -48,6 +48,7 @@ import type {
   SubmitContext,
   SubmittedContext,
   UseFormOptions,
+  ValidateOptions,
 } from './types'
 
 interface Outcome {
@@ -651,13 +652,16 @@ export class FormCore {
     return `${this.id}-${path.replaceAll('.', '-')}`
   }
 
-  // Submitted from code, with no <form> to search: the first invalid input on the page, by its id
-  // or, where a component library gives it its own id, by the error id it is described by.
-  #focusFirstInvalid(): void {
+  /** Once rendered, focuses the first invalid input: in the submitted `<form>`, or under `path` on the page. */
+  async #focusInvalid(host?: HTMLElement | null, under?: string): Promise<void> {
+    await nextTick()
+    if (host) return focus(host.querySelector<HTMLElement>('[aria-invalid="true"]'))
     if (typeof document === 'undefined') return
+    const inside = within(under)
     let first: HTMLElement | null = null
+    // By its id or, where a component library gives it its own id, by the error id it is described by.
     for (const { path } of this.errors(true)) {
-      if (!path) continue
+      if (!path || !inside(path)) continue
       const id = this.idOf(path)
       const el =
         document.getElementById(id) ??
@@ -796,17 +800,18 @@ export class FormCore {
     )
   }
 
-  validate = async (path?: string): Promise<boolean> => {
+  validate = async (path?: string, options?: ValidateOptions): Promise<boolean> => {
     this.#active = true
     // Rows added since the last check are part of this one.
     drop(this.#freshSet, path)
     const outcome = await this.run()
     if (this.#hasRules) await (await this.#loadRules()).settle(path)
     add(this.#revealedSet, path ?? '')
-    return (
+    const valid =
       !outcome.issues.map((issue) => issue.path).some(within(path)) &&
       !covers(this.issues[RULES]!, path)
-    )
+    if (!valid && options?.focus) await this.#focusInvalid(null, path)
+    return valid
   }
 
   /** `handleSubmit(event)` submits now; `handleSubmit(fn)` returns the handler for `@submit`. */
@@ -827,6 +832,7 @@ export class FormCore {
       submitter: (event as SubmitEvent | undefined)?.submitter ?? null,
     }
     this.submittingRef.value = true
+    let sentFrom: Element | null = null
     try {
       this.submitCountRef.value++
       drop(this.#freshSet)
@@ -835,12 +841,11 @@ export class FormCore {
       const outcome = await this.run()
       if (this.#hasRules) await (await this.#loadRules()).settle()
       if (!outcome.valid || this.issues[RULES]!.size) {
-        await nextTick()
-        if (host) focus(host.querySelector<HTMLElement>('[aria-invalid="true"]'))
-        else this.#focusFirstInvalid()
+        await this.#focusInvalid(host)
         await this.#options.onInvalid?.(this.errors(true), context)
         return false
       }
+      sentFrom = globalThis.document?.activeElement
       await onSubmit?.(outcome.value, {
         ...context,
         get formData() {
@@ -850,6 +855,10 @@ export class FormCore {
       return true
     } finally {
       this.submittingRef.value = false
+      // The server's errors, thrown after or not: to the first field, unless the user has gone elsewhere.
+      const now = globalThis.document?.activeElement
+      if (this.issues[SERVER]!.size && now && (now === sentFrom || now === document.body))
+        await this.#focusInvalid(host)
     }
   }
 

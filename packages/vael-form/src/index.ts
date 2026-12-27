@@ -43,5 +43,6 @@ export type {
   PlainFormOptions,
   UseFormOptions,
   ValidateMap,
+  ValidateOptions,
 } from './types'
 export type { StandardSchemaV1 } from '@standard-schema/spec'

@@ -28,11 +28,11 @@ const { email, password } = model // refs, typed from the schema
 
 That is the whole shape. One schema is the truth and always runs; `showErrors` only decides when an error appears. Per input there are three things, all looked up by the field's name: `v-model` writes the value, `attrs` wires the id, ARIA and blur, and `errors` is the message (`attrs.email.errorId` is the id its element gets, which `aria-describedby` points at).
 
-|             |                                                                                                                                                                                                                                                                       |
-| ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Options** | `schema` or `validate`, `defaultValues`, `onSubmit`, `onInvalid`, `showErrors`, `rules`, `debounce`, `labels`, `i18n`, `id`                                                                                                                                           |
-| **Returns** | `model`, `errors`, `attrs`, `handleSubmit`, `submitting`, `valid`, `dirty`, `touched`, `pending`, `submitCount`, `values`, `errorList`, `allErrors`, `reset(values?)`, `validate(path?)`, `setValue`, `setValues`, `setErrors`, `clearErrors`, `watch`, `field(path)` |
-| **Field**   | what `field(path)` gives, for the rare cases: `value`, `error`, `touched`, `dirty`, `valid`, `pending`, `attrs`, `touch()`, `untouch()`, `validate()`, `reset()`, `watch()`, and for a list `items`, `push`, `insert`, `remove`, `move`, `swap`, `replace`, `clear`   |
+|             |                                                                                                                                                                                                                                                                                  |
+| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Options** | `schema` or `validate`, `defaultValues`, `onSubmit`, `onInvalid`, `showErrors`, `rules`, `debounce`, `labels`, `i18n`, `id`                                                                                                                                                      |
+| **Returns** | `model`, `errors`, `attrs`, `handleSubmit`, `submitting`, `valid`, `dirty`, `touched`, `pending`, `submitCount`, `values`, `errorList`, `allErrors`, `reset(values?)`, `validate(path?, { focus })`, `setValue`, `setValues`, `setErrors`, `clearErrors`, `watch`, `field(path)` |
+| **Field**   | what `field(path)` gives, for the rare cases: `value`, `error`, `touched`, `dirty`, `valid`, `pending`, `attrs`, `touch()`, `untouch()`, `validate()`, `reset()`, `watch()`, and for a list `items`, `push`, `insert`, `remove`, `move`, `swap`, `replace`, `clear`              |
 
 - `model` is a ref for each field (below), `errors.email` the message to show, `attrs.email` what to spread on the input: `id`, `name`, `aria-invalid`, `aria-describedby` and `onFocusout` (which marks the field as left). Nested fields are nested: `errors.address.street`, `attrs.address.street`. A list is one field (`errors.tags`); its rows and operations are on `field('members')`.
 - `handleSubmit` is the handler for `@submit`: it prevents the default, validates, focuses the first `[aria-invalid="true"]` (in a group, its checked radio or its first control), calls `onSubmit` (or `onInvalid`), and ignores a second submit while one runs.
@@ -89,7 +89,7 @@ const onSubmit = handleSubmit(async (values, { formData }) => {
 <form @submit="onSubmit">
 ```
 
-An error thrown in `onSubmit` rejects `handleSubmit`; `submitting` is false again. Server errors: `form.setErrors({ email: 'Already taken' })`, cleared when that field (or a field inside it, or a list operation on it) changes.
+An error thrown in `onSubmit` rejects `handleSubmit`; `submitting` is false again. Server errors: `form.setErrors({ email: 'Already taken' })`, cleared when that field (or a field inside it, or a list operation on it) changes. Set while `onSubmit` runs, they focus the first field they are on, unless the user has moved to another one meanwhile. So `await` the request, or return its promise.
 
 ## With TanStack Query
 
@@ -280,7 +280,7 @@ Inputs get their ids from `useId()`, so the server and the browser agree. Nothin
 
 ## Steps
 
-A step is a group in the same schema, and one form holds all of them. `validate(path)` checks one group and shows only its errors.
+A step is a group in the same schema, and one form holds all of them. `validate(path)` checks one group and shows only its errors. With `{ focus: true }` it also focuses the first invalid field there, as a submit does.
 
 ```ts
 const { validate, handleSubmit } = useForm({
@@ -295,7 +295,7 @@ const step = ref(0)
 const last = computed(() => step.value === steps.length - 1)
 
 async function next() {
-  if (await validate(steps[step.value]!)) step.value++
+  if (await validate(steps[step.value]!, { focus: true })) step.value++
 }
 ```
 

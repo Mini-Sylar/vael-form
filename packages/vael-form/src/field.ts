@@ -18,7 +18,7 @@ const METHODS = {
   touch: ({ core, path }) => core.touch(path),
   untouch: ({ core, path }) => core.untouch(path),
   watch: ({ core, path }, handler, options) => core.watchField(path, handler, options),
-  validate: ({ core, path }) => core.validate(path),
+  validate: ({ core, path }, options) => core.validate(path, options),
   reset({ core, path, segments }, ...value) {
     // The defaults themselves (never changed in place): a list keeps its rows' keys.
     const to = value.length ? value : core.defaultAt(segments)
