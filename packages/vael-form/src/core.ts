@@ -18,6 +18,7 @@ import { humanize, interpolate, parseMessage, translate } from './i18n'
 import { toFormData } from './form-data'
 import { EMPTY_ISSUES, RULES, SCHEMA, SERVER, groupIssues, joinIssues } from './issues'
 import type { IssueMap, RawIssue } from './issues'
+import { limitsAt } from './limits'
 import { leaveUnfocused } from './pointer'
 import type { RuleEngine } from './rules'
 import { DEFAULT_PREFIX } from './constants'
@@ -35,7 +36,7 @@ import {
 } from './path'
 import type { Segments } from './path'
 import { branchOf, child, isObjectShape, shapeAt, shapeOf, withGroups } from './shape'
-import type { Shape } from './shape'
+import type { Attrs, Shape } from './shape'
 import type {
   FieldChange,
   FieldWatchOptions,
@@ -48,6 +49,7 @@ import type {
   SubmitContext,
   SubmittedContext,
   UseFormOptions,
+  ValidateOptions,
 } from './types'
 
 interface Outcome {
@@ -119,17 +121,6 @@ function drop(set: ShallowRef<ReadonlySet<string>>, path?: string): void {
   keep(set, (key) => !under(key))
 }
 
-/** A chunk's module for one form: asked for at the first call, and whoever read it updates when it is here. */
-type Chunk<T> = ShallowRef<T | undefined> & { asked?: Promise<unknown> }
-
-function read<T>(chunk: Chunk<T>, load: () => Promise<T>): T | undefined {
-  chunk.asked ??= load().then((module) => (chunk.value = module))
-  return chunk.value
-}
-
-const loadLimits = () => import('./limits')
-const loadReaders = () => import('./standard')
-
 function remapSet(
   set: ReadonlySet<string>,
   prefix: string,
@@ -195,8 +186,9 @@ export class FormCore {
   #stopWatching?: () => void
   readonly #hasRules: boolean
   #engine?: RuleEngine
-  /** The catalog readers, a chunk of their own. */
-  readonly #readers: Chunk<typeof import('./standard')> = shallowRef()
+  /** The code that maps a schema library's errors to the app's catalog: a chunk only an app with one loads. */
+  readonly #readers = shallowRef<typeof import('./standard')>()
+  #readersAsked = false
   #loading?: Promise<RuleEngine>
   /** The values the rules last saw, and the fields left since. */
   #synced: unknown
@@ -222,8 +214,7 @@ export class FormCore {
     // Rules are async by nature, so their code is a chunk that only a form with rules loads.
     this.#hasRules = Object.keys(options.rules ?? {}).length > 0
     if (this.#hasRules) void this.#loadRules()
-    // The code that maps a schema library's errors to the app's catalog is only for apps with one.
-    if (this.i18n()) read(this.#readers, loadReaders)
+    if (this.i18n()) this.#readCatalog()
     if (getCurrentScope()) onScopeDispose(() => this.#engine?.clear())
 
     const rerun = () => (this.#active ? this.run() : undefined)
@@ -272,13 +263,10 @@ export class FormCore {
     return isPlainObject(value) || (value === undefined && isObjectShape(this.shapeAt(segments)))
   }
 
-  readonly #limits: Chunk<typeof import('./limits')> = shallowRef()
-
   /** The attributes the schema implies for the input at `segments` (`maxlength`, `aria-required`…). */
-  schemaAttrs(segments: Segments): Record<string, string | number | boolean> {
+  schemaAttrs(segments: Segments): Attrs {
     const root = this.shapeAt([])
-    if (!root) return {}
-    return read(this.#limits, loadLimits)?.limitsAt(root, segments, this, this.#scope) ?? {}
+    return root ? limitsAt(root, segments, this, this.#scope) : {}
   }
 
   // ---- config
@@ -310,12 +298,21 @@ export class FormCore {
     return { field: this.#label(path), path, ...params }
   }
 
+  /** The catalog readers, asked for at the first call; whoever called updates when they are here. */
+  #readCatalog(): typeof import('./standard') | undefined {
+    if (!this.#readersAsked) {
+      this.#readersAsked = true
+      void import('./standard').then((module) => (this.#readers.value = module))
+    }
+    return this.#readers.value
+  }
+
   /** What the app's catalog says for an issue the schema library raised on its own. */
   #fromCatalog(issue: RawIssue): string {
     const i18n = this.i18n()
     if (!i18n || !issue.source) return issue.message
     // Until the readers are here the library's own text shows.
-    const found = read(this.#readers, loadReaders)?.describeIssue(
+    const found = this.#readCatalog()?.describeIssue(
       issue.vendor,
       issue.source,
       this.#config()?.keyPrefix ?? DEFAULT_PREFIX,
@@ -651,13 +648,16 @@ export class FormCore {
     return `${this.id}-${path.replaceAll('.', '-')}`
   }
 
-  // Submitted from code, with no <form> to search: the first invalid input on the page, by its id
-  // or, where a component library gives it its own id, by the error id it is described by.
-  #focusFirstInvalid(): void {
+  /** Once rendered, focuses the first invalid input: in the submitted `<form>`, or under `path` on the page. */
+  async #focusInvalid(host?: HTMLElement | null, under?: string): Promise<void> {
+    await nextTick()
+    if (host) return focus(host.querySelector<HTMLElement>('[aria-invalid="true"]'))
     if (typeof document === 'undefined') return
+    const inside = within(under)
     let first: HTMLElement | null = null
+    // By its id or, where a component library gives it its own id, by the error id it is described by.
     for (const { path } of this.errors(true)) {
-      if (!path) continue
+      if (!path || !inside(path)) continue
       const id = this.idOf(path)
       const el =
         document.getElementById(id) ??
@@ -796,17 +796,18 @@ export class FormCore {
     )
   }
 
-  validate = async (path?: string): Promise<boolean> => {
+  validate = async (path?: string, options?: ValidateOptions): Promise<boolean> => {
     this.#active = true
     // Rows added since the last check are part of this one.
     drop(this.#freshSet, path)
     const outcome = await this.run()
     if (this.#hasRules) await (await this.#loadRules()).settle(path)
     add(this.#revealedSet, path ?? '')
-    return (
+    const valid =
       !outcome.issues.map((issue) => issue.path).some(within(path)) &&
       !covers(this.issues[RULES]!, path)
-    )
+    if (!valid && options?.focus) await this.#focusInvalid(null, path)
+    return valid
   }
 
   /** `handleSubmit(event)` submits now; `handleSubmit(fn)` returns the handler for `@submit`. */
@@ -827,6 +828,7 @@ export class FormCore {
       submitter: (event as SubmitEvent | undefined)?.submitter ?? null,
     }
     this.submittingRef.value = true
+    let sentFrom: Element | null = null
     try {
       this.submitCountRef.value++
       drop(this.#freshSet)
@@ -835,12 +837,11 @@ export class FormCore {
       const outcome = await this.run()
       if (this.#hasRules) await (await this.#loadRules()).settle()
       if (!outcome.valid || this.issues[RULES]!.size) {
-        await nextTick()
-        if (host) focus(host.querySelector<HTMLElement>('[aria-invalid="true"]'))
-        else this.#focusFirstInvalid()
+        await this.#focusInvalid(host)
         await this.#options.onInvalid?.(this.errors(true), context)
         return false
       }
+      sentFrom = globalThis.document?.activeElement
       await onSubmit?.(outcome.value, {
         ...context,
         get formData() {
@@ -850,6 +851,10 @@ export class FormCore {
       return true
     } finally {
       this.submittingRef.value = false
+      // The server's errors, thrown after or not: to the first field, unless the user has gone elsewhere.
+      const now = globalThis.document?.activeElement
+      if (this.issues[SERVER]!.size && now && (now === sentFrom || now === document.body))
+        await this.#focusInvalid(host)
     }
   }
 

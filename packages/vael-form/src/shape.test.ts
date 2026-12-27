@@ -1,13 +1,10 @@
 import { effectScope, nextTick, shallowRef, watchEffect } from 'vue'
-import { beforeAll, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { type } from 'arktype'
 import * as v from 'valibot'
 import { z } from 'zod'
 import type { StandardSchemaV1 } from '@standard-schema/spec'
 import { useForm } from './use-form'
-
-// The limits are a chunk of their own; warm it so a slow machine can't race the tests.
-beforeAll(() => import('./limits'))
 
 const flush = async () => {
   await nextTick()
@@ -267,6 +264,18 @@ it.each(
   void form.valid.value
   await flush()
   expect(form.allErrors.value.map((error) => error.path)).toEqual(['address'])
+})
+
+it('keeps the limits apart from what `.meta()` puts on a schema', () => {
+  const schema = z.object({
+    code: z
+      .string()
+      .min(2)
+      .meta({ attrs: { required: 'mine' }, nulls: true }),
+  })
+  const { attrs } = effectScope().run(() => useForm({ schema }))!
+  expect(attrs.code).toMatchObject({ minlength: 2, 'aria-required': true })
+  expect(attrs.code).not.toHaveProperty('required')
 })
 
 it('a plain form without a schema library just has no limits', () => {

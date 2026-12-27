@@ -8,11 +8,10 @@ import { gzipSync } from 'node:zlib'
 
 const dir = '.size'
 const budgets = {
-  core: 9984, // 0.0.9: a write tells only the fields it is for, so a long list costs a keystroke nothing
+  core: 11008, // 0.0.10: the schema's limits are in it, where a chunk made every input render twice
   rules: 1536,
   catalog: 1984, // ArkType 3 messages
   validator: 1280,
-  limits: 1440,
   schemaRule: 512,
   nuxt: 1024,
 }
@@ -20,7 +19,6 @@ const lazy = {
   rules: 'rules-',
   catalog: 'standard-',
   validator: 'validator',
-  limits: 'limits-',
   schemaRule: 'schema-rule',
   // the Nuxt module runs in Nuxt's build, not in the app
   nuxt: 'nuxt',

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { effectScope, nextTick, watchEffect } from 'vue'
 import { z } from 'zod'
 import { useForm } from '../src'
+import { flush } from './utils/dom'
 
 const scope = effectScope()
 afterEach(() => scope.stop())
@@ -27,9 +28,10 @@ describe('what a field follows', () => {
       }
       return made
     })!
-    await nextTick()
-    // The limits' chunk brings the inputs their attributes.
-    await expect.poll(() => (seen.a as [{ minlength?: number }])[0].minlength).toBe(2)
+    // Its limits are there from the first run, so an input doesn't render again for them.
+    expect((seen.a as [{ minlength?: number }])[0].minlength).toBe(2)
+    await flush()
+    expect(runs).toEqual({ a: 1, b: 1, c: 1 })
     Object.assign(runs, { a: 0, b: 0, c: 0 })
 
     form.setValue('a', 'x')
