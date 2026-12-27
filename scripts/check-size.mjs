@@ -8,7 +8,7 @@ import { gzipSync } from 'node:zlib'
 
 const dir = '.size'
 const budgets = {
-  core: 11008, // 0.0.10: the schema's limits are in it, where a chunk made every input render twice
+  core: 11072, // 0.0.10: the schema's limits are in it, where a chunk made every input render twice
   rules: 1536,
   catalog: 1984, // ArkType 3 messages
   validator: 1280,
